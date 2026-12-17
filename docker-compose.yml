@@ -28,6 +28,9 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-https://africashop.win,https://www.africashop.win}
       FRONTEND_URL: ${FRONTEND_URL:-https://africashop.win}
       EMERGENT_EMAIL_KEY: ${EMERGENT_EMAIL_KEY:-}
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
       EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-AfriMarket}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       EMERGENT_LLM_KEY: ${EMERGENT_LLM_KEY:-}

@@ -30,7 +30,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { CategoryPicker } from "@/components/CategoryPicker";
 
 const MerchantCtx = createContext(null);
-const useMerchant = () => useContext(MerchantCtx);
+export const useMerchant = () => useContext(MerchantCtx);
 
 
 export function MerchantLayout() {
@@ -80,6 +80,7 @@ export function MerchantLayout() {
     { to: "/merchant/stats", label: t("statistics"), icon: BarChart3, testid: "stats" },
     { to: "/merchant/loyalty", label: t("loyalty"), icon: Gift, testid: "loyalty" },
     { to: "/merchant/promotions", label: t("promos"), icon: Tag, testid: "promotions" },
+    { to: "/merchant/lives", label: "Mes lives", icon: Home, testid: "lives" },
     { to: "/merchant/daily-offers", label: "Offre du jour", icon: Gift, testid: "daily-offers" },
     { to: "/merchant/settings", label: t("settings"), icon: Settings, testid: "settings" },
     { to: "/merchant/account", label: "Mon compte", icon: UserCog, testid: "account" },

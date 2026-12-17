@@ -24,7 +24,7 @@ ROLE_LABELS = {
 # Modules gated by granular permissions (checkbox per module).
 MODULES = [
     "overview", "shops", "products", "orders", "users",
-    "finance", "moderation", "settings", "reporting", "audit", "admins",
+    "finance", "moderation", "settings", "reporting", "audit", "admins", "live",
 ]
 MODULE_LABELS = {
     "overview": "Tableau de bord",
@@ -38,6 +38,7 @@ MODULE_LABELS = {
     "reporting": "Reporting & statistiques",
     "audit": "Journal & sécurité",
     "admins": "Administrateurs & gestionnaires",
+    "live": "Live Shopping",
 }
 
 DEFAULT_ROLE_PERMISSIONS = {
@@ -46,7 +47,7 @@ DEFAULT_ROLE_PERMISSIONS = {
     "SHOP_ADMIN": ["overview", "shops", "products", "orders", "reporting"],
     "PRODUCT_MANAGER": ["overview", "products"],
     "ORDER_MANAGER": ["overview", "orders"],
-    "MODERATOR": ["overview", "moderation", "users", "products"],
+    "MODERATOR": ["overview", "moderation", "users", "products", "live"],
     "ACCOUNTANT": ["overview", "finance", "reporting"],
 }
 

@@ -32,6 +32,7 @@ export function ClientLayout() {
     { to: "/account/favorites", label: t("favorites"), icon: Heart, testid: "favorites" },
     { to: "/account/private-client", label: "Mon client", icon: UserPlus, testid: "private-client" },
     { to: "/account/scan", label: "Scanner", icon: ScanLine, testid: "scan" },
+    { to: "/account/live-bids", label: "Mes enchères live", icon: ShoppingBag, testid: "live-bids" },
     { to: "/account/wallet", label: t("my_wallet"), icon: Wallet, testid: "wallet" },
     { to: "/account/withdrawals", label: t("my_withdrawals"), icon: Banknote, testid: "withdrawals" },
     { to: "/account/invitation", label: t("my_invitation"), icon: Users, testid: "invitation" },

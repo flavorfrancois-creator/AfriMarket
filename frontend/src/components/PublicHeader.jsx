@@ -51,6 +51,7 @@ export function PublicHeader() {
     { to: "/", label: t("home") },
     { to: "/products", label: t("products") },
     { to: "/shops", label: t("shops") },
+    { to: "/live", label: "LIVE SHOPPING" },
     { to: "/products?promo=1", label: t("promos") },
   ];
 

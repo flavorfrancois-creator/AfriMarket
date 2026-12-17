@@ -5552,6 +5552,8 @@ app.include_router(payapis.router)
 app.include_router(accounts.router)
 app.include_router(categories.router)
 app.include_router(sms_relay.router)
+import live
+app.include_router(live.router)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=False,
@@ -5563,6 +5565,7 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def startup():
+    await live.setup_live()
     asyncio.create_task(_promo_loop())
     await db.users.create_index("email", unique=True)
     await db.password_reset_tokens.create_index("expires_at", expireAfterSeconds=0)

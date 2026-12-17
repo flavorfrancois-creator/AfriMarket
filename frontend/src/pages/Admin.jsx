@@ -55,6 +55,7 @@ export function AdminLayout() {
     { to: "/admin/shops", label: t("shops"), icon: Store, testid: "shops", show: can("shops") },
     { to: "/admin/my-shop-request", label: "Demander une boutique", icon: Store, testid: "my-shop-request", show: user?.role === "ADMIN" },
     { to: "/admin/products", label: "Modération produits", icon: Package, testid: "products", show: can("products") },
+    { to: "/admin/live", label: "Gestion Live Shopping", icon: Store, testid: "live", show: can("live") },
     { to: "/admin/categories", label: "Catégories", icon: FolderTree, testid: "categories", show: can("products") },
     { to: "/admin/reviews", label: "Avis clients", icon: ShieldAlert, testid: "reviews", show: can("moderation") },
     { to: "/admin/reports", label: "Signalements", icon: ShieldAlert, testid: "reports", show: can("moderation") },

@@ -5,6 +5,9 @@ import { Toaster } from "sonner";
 import { I18nProvider } from "@/lib/i18n";
 import { AuthProvider } from "@/context/AuthContext";
 import { CartProvider } from "@/context/CartContext";
+import { LiveHome, LiveRoom, ClientLiveBids } from "@/pages/Live";
+import { MerchantLives, MerchantLiveControl } from "@/pages/LiveManage";
+import { AdminLive } from "@/pages/LiveAdmin";
 import { PrivateClientProvider } from "@/context/PrivateClientContext";
 import { CurrencyProvider } from "@/context/CurrencyContext";
 import { PublicLayout, ProtectedRoute } from "@/components/common";
@@ -48,6 +51,8 @@ function App() {
                 <Route path="/" element={<Home />} />
                 <Route path="/products" element={<Products />} />
                 <Route path="/products/:id" element={<ProductDetail />} />
+                <Route path="/live" element={<LiveHome />} />
+                <Route path="/live/:id" element={<LiveRoom />} />
                 <Route path="/shops" element={<Shops />} />
                 <Route path="/shops/:id" element={<ShopDetail />} />
                 <Route path="/cart" element={<Cart />} />
@@ -76,6 +81,7 @@ function App() {
               <Route element={<ProtectedRoute roles={["CLIENT"]} />}>
                 <Route path="/account" element={<ClientLayout />}>
                   <Route index element={<ClientOverview />} />
+                  <Route path="live-bids" element={<ClientLiveBids />} />
                   <Route path="orders" element={<ClientOrders />} />
                   <Route path="favorites" element={<ClientFavorites />} />
                   <Route path="private-client" element={<ClientPrivateClient />} />
@@ -94,6 +100,8 @@ function App() {
                 <Route path="/merchant" element={<MerchantLayout />}>
                   <Route index element={<MerchantOverview />} />
                   <Route path="products" element={<MerchantProducts />} />
+                  <Route path="lives" element={<MerchantLives />} />
+                  <Route path="lives/:id/control" element={<MerchantLiveControl />} />
                   <Route path="orders" element={<MerchantOrders />} />
                   <Route path="customers" element={<MerchantCustomers />} />
                   <Route path="opportunities" element={<MerchantOpportunities />} />
@@ -111,6 +119,7 @@ function App() {
               <Route element={<ProtectedRoute roles={["ADMIN", "SUPER_ADMIN", "SHOP_ADMIN", "PRODUCT_MANAGER", "ORDER_MANAGER", "MODERATOR", "ACCOUNTANT"]} />}>
                 <Route path="/admin" element={<AdminLayout />}>
                   <Route index element={<AdminOverview />} />
+                  <Route path="live" element={<AdminLive />} />
                   <Route path="shops" element={<AdminShops />} />
                   <Route element={<ProtectedRoute roles={["ADMIN"]} />}>
                     <Route path="my-shop-request" element={<AdminMyShopRequest />} />
