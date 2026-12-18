@@ -21,3 +21,12 @@ Les nouvelles données sont dans des collections `live_*` ; les commandes live s
 - Client : menu **LIVE SHOPPING** (`/live`), salle `/live/:id`, historique `Mon compte > Mes enchères live`.
 - Commerçant : **Mes lives** (créer, articles du jour, statistiques) puis « DÉMARRER MON LIVE » (aperçu caméra/micro, tableau de contrôle).
 - Admin : **Gestion Live Shopping** (lives, signalements, enchères, statistiques, commission, limites, catégories, règles).
+
+## Multidiffusion réseaux sociaux (LiveKit Egress)
+
+- Le commerçant publie une seule source ; **LiveKit Egress (RoomComposite)** rend la page publique `/live-overlay/:id` (vidéo + bandeau Africashop : boutique, produit, prix, minuteur, lien, QR code dynamique) et l'envoie en RTMP(S) vers chaque destination. Formats : horizontal 16:9 ou vertical 9:16.
+- Prérequis : Egress disponible sur votre projet LiveKit Cloud (coût au minute, à saisir dans Admin > Live > Multidiffusion).
+- Commerçant : **Mes comptes de diffusion** (URL RTMP + clé, chiffrées côté serveur, jamais renvoyées en clair, rotation par « Changer la clé »). Panneau « DIFFUSER SUR MES RÉSEAUX SOCIAUX » dans le tableau de contrôle ; chaque destination peut être désactivée/réactivée sans couper les autres.
+- Limites des plateformes : TikTok (RTMP réservé aux comptes éligibles, clé via LIVE Studio), Facebook (clé à usage unique par direct), YouTube (direct activé). L'OAuth officiel nécessite des applications développeur validées par chaque plateforme ; non inclus tant que ces identifiants n'existent pas.
+- Les enchères restent uniquement sur Africashop ; aucun commentaire social n'est interprété comme une enchère.
+- WhatsApp Business (Cloud API Meta) : notifications uniquement, aux clients ayant donné leur consentement. Renseigner Phone number ID, jeton et 4 modèles approuvés (début, rappel, produits, résultats) ; variables : {{1}} boutique, {{2}} titre, {{3}} lien, {{4}} détail.

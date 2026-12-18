@@ -7,6 +7,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import { CartProvider } from "@/context/CartContext";
 import { LiveHome, LiveRoom, ClientLiveBids } from "@/pages/Live";
 import { MerchantLives, MerchantLiveControl } from "@/pages/LiveManage";
+import { LiveOverlay, MerchantDestinations } from "@/pages/LiveCast";
 import { AdminLive } from "@/pages/LiveAdmin";
 import { PrivateClientProvider } from "@/context/PrivateClientContext";
 import { CurrencyProvider } from "@/context/CurrencyContext";
@@ -47,6 +48,7 @@ function App() {
           <CountryDisabledBanner />
           <BrowserRouter>
             <Routes>
+              <Route path="/live-overlay/:id" element={<LiveOverlay />} />
               <Route element={<PublicLayout />}>
                 <Route path="/" element={<Home />} />
                 <Route path="/products" element={<Products />} />
@@ -101,6 +103,7 @@ function App() {
                   <Route index element={<MerchantOverview />} />
                   <Route path="products" element={<MerchantProducts />} />
                   <Route path="lives" element={<MerchantLives />} />
+                  <Route path="live-destinations" element={<MerchantDestinations />} />
                   <Route path="lives/:id/control" element={<MerchantLiveControl />} />
                   <Route path="orders" element={<MerchantOrders />} />
                   <Route path="customers" element={<MerchantCustomers />} />

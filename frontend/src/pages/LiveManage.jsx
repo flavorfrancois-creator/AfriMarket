@@ -1,3 +1,4 @@
+import { CastPanel } from "@/pages/LiveCast";
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -341,6 +342,7 @@ export function MerchantLiveControl() {
         action={<Link to="/merchant/lives"><Button variant="outline" size="sm">Retour</Button></Link>} />
       <div className="grid lg:grid-cols-2 gap-4">
         <div className="space-y-3">
+          {!finished && <CastPanel liveId={id} isLive={isLive} />}
           {!finished && (
             <div className="bg-card border rounded-xl p-3">
               <video ref={preview} autoPlay muted playsInline className="w-full aspect-video bg-black rounded-lg" />

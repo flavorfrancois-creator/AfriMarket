@@ -1,3 +1,4 @@
+import { CastAdmin } from "@/pages/LiveCast";
 import React, { useEffect, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -75,6 +76,7 @@ export function AdminLive() {
         <TabsContent value="stats"><div className="mt-3"><StatsView s={ov.stats} /></div></TabsContent>
         <TabsContent value="settings">
           <LiveKitForm />
+          <CastAdmin />
           <div className="grid sm:grid-cols-2 gap-3 mt-3 max-w-2xl">
             <F k="commission_percent" label="Commission live (%) — vide = commission habituelle" />
             <F k="max_live_minutes" label="Durée maximale d'un live (min)" />

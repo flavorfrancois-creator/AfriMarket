@@ -986,6 +986,11 @@ async def _end_live(live_id: str, status: str = "ENDED", reason: str = ""):
     async for a in db.live_auctions.find({"live_id": live_id, "status": "RUNNING"}, {"id": 1}):
         await _close_auction(a["id"])
     await _event(live_id, "live_ended", {"status": status})
+    try:
+        from live_cast import stop_for_live
+        await stop_for_live(live_id)
+    except Exception:
+        pass
     return True
 
 

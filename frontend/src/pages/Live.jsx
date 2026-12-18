@@ -1,3 +1,4 @@
+import { WhatsAppOptin } from "@/pages/LiveCast";
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -337,6 +338,7 @@ export function LiveRoom() {
         <div>
           <LiveVideo liveId={id} status={state.status} vid={vid.current} quality={d.quality} />
           {state.status === "ENDED" && <p className="mt-2 text-sm text-muted-foreground">Le live est terminé. <Link to="/live" className="text-primary underline">Voir les autres lives</Link></p>}
+          {state.status === "LIVE" && user && <div className="mt-2"><WhatsAppOptin liveId={id} /></div>}
           <Bandeau items={state.items} onOpen={setItem} onList={() => setListOpen(true)} />
         </div>
         <div className="flex flex-col gap-3">

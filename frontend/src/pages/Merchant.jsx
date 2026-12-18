@@ -81,6 +81,7 @@ export function MerchantLayout() {
     { to: "/merchant/loyalty", label: t("loyalty"), icon: Gift, testid: "loyalty" },
     { to: "/merchant/promotions", label: t("promos"), icon: Tag, testid: "promotions" },
     { to: "/merchant/lives", label: "Mes lives", icon: Home, testid: "lives" },
+    { to: "/merchant/live-destinations", label: "Mes comptes de diffusion", icon: Home, testid: "live-destinations" },
     { to: "/merchant/daily-offers", label: "Offre du jour", icon: Gift, testid: "daily-offers" },
     { to: "/merchant/settings", label: t("settings"), icon: Settings, testid: "settings" },
     { to: "/merchant/account", label: "Mon compte", icon: UserCog, testid: "account" },
