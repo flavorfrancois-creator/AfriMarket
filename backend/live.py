@@ -137,7 +137,14 @@ def _alias(user: dict) -> str:
     return (n[0][:12] + (" " + n[1][0] + "." if len(n) > 1 and n[1] else "")) or "Client"
 
 
-def _tok(identity: str, name: str, room: str, publish: bool) -> str:
+async def livekit_cfg() -> dict:
+    d = await db.platform_settings.find_one({"_id": "livekit"}) or {}
+    return {"url": (d.get("url") or LIVEKIT_URL or "").strip(), "key": (d.get("api_key") or LIVEKIT_API_KEY or "").strip(),
+            "secret": (d.get("api_secret") or LIVEKIT_API_SECRET or "").strip()}
+
+
+def _tok(identity: str, name: str, room: str, publish: bool, cfg: dict) -> str:
+    LIVEKIT_API_KEY, LIVEKIT_API_SECRET, LIVEKIT_URL = cfg["key"], cfg["secret"], cfg["url"]
     if not (LIVEKIT_API_KEY and LIVEKIT_API_SECRET and LIVEKIT_URL):
         raise HTTPException(status_code=503, detail="Service vidéo non configuré (LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET)")
     now = int(time.time())
@@ -303,7 +310,8 @@ async def _live_items(live: dict) -> list:
 @router.get("/config")
 async def live_config():
     s = await live_settings()
-    return {"video_configured": bool(LIVEKIT_URL and LIVEKIT_API_KEY and LIVEKIT_API_SECRET), "livekit_url": LIVEKIT_URL,
+    c = await livekit_cfg()
+    return {"video_configured": bool(c["url"] and c["key"] and c["secret"]), "livekit_url": c["url"],
             "categories": s["categories"], "rules": s["rules"], "enabled": s["enabled"],
             "max_payment_deadline_minutes": s["max_payment_deadline_minutes"],
             "default_payment_deadline_minutes": s["default_payment_deadline_minutes"]}
@@ -319,7 +327,8 @@ async def viewer_token(live_id: str, request: Request, vid: str = Query("", max_
         identity, name = f"u-{user['id']}", _alias(user)
     else:
         identity, name = f"v-{re.sub(r'[^a-zA-Z0-9]', '', vid)[:40] or new_id()[:12]}", "Visiteur"
-    return {"token": _tok(identity, name, live["room"], False), "url": LIVEKIT_URL}
+    c = await livekit_cfg()
+    return {"token": _tok(identity, name, live["room"], False, c), "url": c["url"]}
 
 
 @router.post("/m/lives/{live_id}/publisher-token")
@@ -327,7 +336,8 @@ async def publisher_token(live_id: str, user: dict = Depends(require_roles("MERC
     live = await _owner_live(user, live_id)
     if live["status"] not in ("LIVE", "SCHEDULED", "DRAFT"):
         raise HTTPException(status_code=409, detail="Live terminé ou suspendu")
-    return {"token": _tok(f"host-{user['id']}", user.get("name") or "Commerçant", live["room"], True), "url": LIVEKIT_URL}
+    c = await livekit_cfg()
+    return {"token": _tok(f"host-{user['id']}", user.get("name") or "Commerçant", live["room"], True, c), "url": c["url"]}
 
 
 # ---------------- public listing ----------------
@@ -1193,6 +1203,28 @@ async def admin_auctions(live_id: str = "", user: dict = Depends(require_module(
 @router.get("/admin/auctions/{aid}/bids")
 async def admin_bids(aid: str, user: dict = Depends(require_module("live"))):
     return await db.live_bids.find({"auction_id": aid}, {"_id": 0}).sort("at", 1).to_list(1000)
+
+
+@router.get("/admin/livekit")
+async def admin_livekit_get(user: dict = Depends(require_module("live"))):
+    c = await livekit_cfg()
+    return {"url": c["url"], "api_key": c["key"], "secret_set": bool(c["secret"]), "configured": bool(c["url"] and c["key"] and c["secret"])}
+
+
+@router.put("/admin/livekit")
+async def admin_livekit_put(body: dict, user: dict = Depends(require_module("live"))):
+    url = str(body.get("url", "")).strip()
+    if url and not re.match(r"^(wss?|https?)://[^\s]+$", url):
+        raise HTTPException(status_code=400, detail="URL invalide (attendu : wss://votre-projet.livekit.cloud)")
+    if url.startswith("http"):
+        url = "ws" + url[4:]
+    upd = {"url": url, "api_key": str(body.get("api_key", "")).strip()[:200]}
+    secret = str(body.get("api_secret", "")).strip()
+    if secret:
+        upd["api_secret"] = secret[:300]
+    await db.platform_settings.update_one({"_id": "livekit"}, {"$set": upd}, upsert=True)
+    await audit_log(user, "LIVEKIT_CONFIG", "settings", "livekit", None, "url/key updated")
+    return await admin_livekit_get(user)
 
 
 @router.put("/admin/settings")

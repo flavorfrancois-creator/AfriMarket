@@ -74,6 +74,7 @@ export function AdminLive() {
         </TabsContent>
         <TabsContent value="stats"><div className="mt-3"><StatsView s={ov.stats} /></div></TabsContent>
         <TabsContent value="settings">
+          <LiveKitForm />
           <div className="grid sm:grid-cols-2 gap-3 mt-3 max-w-2xl">
             <F k="commission_percent" label="Commission live (%) — vide = commission habituelle" />
             <F k="max_live_minutes" label="Durée maximale d'un live (min)" />
@@ -88,6 +89,25 @@ export function AdminLive() {
           </div>
         </TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+function LiveKitForm() {
+  const [f, setF] = useState({ url: "", api_key: "", api_secret: "" });
+  const [st, setSt] = useState(null);
+  const load = useCallback(() => api.get("/live/admin/livekit").then((r) => { setSt(r.data); setF((x) => ({ ...x, url: r.data.url, api_key: r.data.api_key })); }).catch((e) => toast.error(apiErr(e))), []);
+  useEffect(() => { load(); }, [load]);
+  const save = async () => {
+    try { const r = await api.put("/live/admin/livekit", f); setSt(r.data); setF((x) => ({ ...x, api_secret: "" })); toast.success("Configuration LiveKit enregistrée"); } catch (e) { toast.error(apiErr(e)); }
+  };
+  return (
+    <div className="mt-3 max-w-2xl border rounded-lg p-3 space-y-2" data-testid="livekit-form">
+      <div className="font-semibold text-sm">Diffusion vidéo — LiveKit Cloud {st && <span className={st.configured ? "text-green-600" : "text-red-600"}>· {st.configured ? "configuré" : "non configuré"}</span>}</div>
+      <label className="block text-xs font-medium space-y-1"><span>URL du serveur (wss://votre-projet.livekit.cloud)</span><Input value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} /></label>
+      <label className="block text-xs font-medium space-y-1"><span>Clé API</span><Input value={f.api_key} onChange={(e) => setF({ ...f, api_key: e.target.value })} /></label>
+      <label className="block text-xs font-medium space-y-1"><span>Secret API {st?.secret_set && "(déjà enregistré — laisser vide pour le conserver)"}</span><Input type="password" autoComplete="new-password" value={f.api_secret} onChange={(e) => setF({ ...f, api_secret: e.target.value })} /></label>
+      <Button onClick={save}>Enregistrer LiveKit</Button>
     </div>
   );
 }
