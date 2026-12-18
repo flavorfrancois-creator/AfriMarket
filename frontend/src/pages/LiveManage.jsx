@@ -122,21 +122,22 @@ function DailyTab({ shop }) {
   );
 }
 
-function ItemForm({ item, date, shop, products, onClose }) {
+function ItemForm({ item, date, shop, products, onClose, quickLiveId }) {
   const isNew = !item.id;
-  const [f, setF] = useState(isNew ? { product_id: "", name: "", description: "", image: "", price: "", qty: 1, sale_type: "DIRECT", start_price: "", reserve_price: "", increment: "", duration_seconds: 120, extension_seconds: 20, buy_now_price: "", available_from: "", available_to: "" }
+  const [f, setF] = useState(isNew ? { product_id: "", currency: shop?.currency || "", name: "", description: "", image: "", price: "", qty: 1, sale_type: "DIRECT", start_price: "", reserve_price: "", increment: "", duration_seconds: 120, extension_seconds: 20, buy_now_price: "", available_from: "", available_to: "" }
     : { ...item, available_from: toLocalInput(item.available_from), available_to: toLocalInput(item.available_to) });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const pick = (pid) => { const p = products.find((x) => x.id === pid); setF((x) => ({ ...x, product_id: pid, name: p?.name || x.name, image: p?.image || x.image, description: p?.description || x.description, price: p?.price_simple ?? x.price })); };
   const up = async (e) => { const file = e.target.files?.[0]; if (!file) return; try { set("image", await uploadImage(file)); } catch (er) { toast.error(apiErr(er)); } };
   const num = (v) => (v === "" || v == null ? null : +v);
   const save = async () => {
-    const body = { name: f.name, description: f.description, image: f.image, price: num(f.price), qty: +f.qty, sale_type: f.sale_type,
+    const body = { currency: f.currency || null, name: f.name, description: f.description, image: f.image, price: num(f.price), qty: +f.qty, sale_type: f.sale_type,
       start_price: num(f.start_price), reserve_price: num(f.reserve_price), increment: num(f.increment), duration_seconds: +f.duration_seconds,
       extension_seconds: +f.extension_seconds, buy_now_price: num(f.buy_now_price),
       available_from: f.available_from ? new Date(f.available_from).toISOString() : null, available_to: f.available_to ? new Date(f.available_to).toISOString() : null };
     try {
-      if (isNew) await api.post("/live/m/daily", { ...body, date, product_id: f.product_id }, { params: { shop_id: shop.id } });
+      if (isNew && quickLiveId) await api.post(`/live/m/lives/${quickLiveId}/quick-item`, { ...body, date, product_id: f.product_id || null });
+      else if (isNew) await api.post("/live/m/daily", { ...body, date, product_id: f.product_id || null }, { params: { shop_id: shop.id } });
       else await api.put(`/live/m/daily/${item.id}`, body);
       toast.success("Article enregistré"); onClose(true);
     } catch (e) { toast.error(apiErr(e)); }
@@ -146,7 +147,7 @@ function ItemForm({ item, date, shop, products, onClose }) {
     <Dialog open onOpenChange={() => onClose(false)}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{isNew ? "Ajouter un article" : "Modifier l'article"} — {date}</DialogTitle></DialogHeader>
-        {isNew && <Field label="Produit de ma boutique"><Sel value={f.product_id} onChange={(e) => pick(e.target.value)}><option value="">— choisir —</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Sel></Field>}
+        {isNew && <Field label="Produit de ma boutique (facultatif)"><Sel value={f.product_id} onChange={(e) => pick(e.target.value)}><option value="">— Article libre (hors boutique en ligne) —</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Sel></Field>}
         <Field label="Nom"><Input value={f.name || ""} onChange={(e) => set("name", e.target.value)} /></Field>
         <Field label="Description"><Textarea value={f.description || ""} onChange={(e) => set("description", e.target.value)} /></Field>
         <Field label="Photo"><input type="file" accept="image/*" onChange={up} />{f.image && <img src={f.image} alt="" className="h-16 rounded mt-1" />}</Field>
@@ -165,8 +166,9 @@ function ItemForm({ item, date, shop, products, onClose }) {
           <Field label="Disponible à partir de"><Input type="datetime-local" value={f.available_from || ""} onChange={(e) => set("available_from", e.target.value)} /></Field>
           <Field label="Disponible jusqu'à"><Input type="datetime-local" value={f.available_to || ""} onChange={(e) => set("available_to", e.target.value)} /></Field>
         </div>
-        <p className="text-[11px] text-muted-foreground">La devise est celle de votre boutique.</p>
-        <DialogFooter><Button disabled={isNew && !f.product_id} onClick={save}>Enregistrer</Button></DialogFooter>
+        <Field label="Monnaie des prix (ex. XOF, XAF, CDF, NGN, USD, EUR)"><Input value={f.currency || ""} maxLength={5} onChange={(e) => set("currency", e.target.value.toUpperCase())} /></Field>
+        <p className="text-[11px] text-muted-foreground">Prix de départ, incrément et prix de vente sont dans cette monnaie. Vous pouvez aussi les modifier au moment du live.</p>
+        <DialogFooter><Button disabled={isNew && !f.product_id && !(f.name || "").trim()} onClick={save}>Enregistrer</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -253,6 +255,7 @@ export function MerchantLiveControl() {
   const [mods, setMods] = useState([]);
   const [chatters, setChatters] = useState([]);
   const [bids, setBids] = useState({});
+  const [quick, setQuick] = useState(false);
   const [order, setOrder] = useState([]);
   const [devices, setDevices] = useState({ cams: [], mics: [] });
   const [cam, setCam] = useState("");
@@ -315,6 +318,7 @@ export function MerchantLiveControl() {
   const launch = async (item, over = {}) => {
     try { await api.post(`/live/m/lives/${id}/auctions`, { item_id: item.id, ...over }); toast.success("Enchère lancée"); setOverride(null); reload(); } catch (e) { toast.error(apiErr(e)); }
   };
+  const validateA = (a) => window.confirm(`Valider l'enchère de ${a.last_bidder} à ${fmt(a.current_price, a.currency)} ?`) && api.post(`/live/m/lives/${id}/auctions/${a.id}/validate`).then(() => { toast.success("Enchère validée : le client passe au paiement"); reload(); }).catch((e) => toast.error(apiErr(e)));
   const stopA = (a) => api.post(`/live/m/lives/${id}/auctions/${a.id}/stop`).then(() => { toast.success("Enchère arrêtée"); reload(); }).catch((e) => toast.error(apiErr(e)));
   const feature = (i) => api.post(`/live/m/lives/${id}/feature`, { item_id: i.id }).then(() => toast.success("Article mis en avant")).catch((e) => toast.error(apiErr(e)));
   const saveOrder = (o) => { setOrder(o); api.put(`/live/m/lives/${id}/items`, { item_ids: o }).then(reload).catch((e) => toast.error(apiErr(e))); };
@@ -356,7 +360,8 @@ export function MerchantLiveControl() {
               </div>
             </div>)}
           <div className="bg-card border rounded-xl p-3">
-            <div className="font-semibold text-sm mb-2">Articles du jour (ordre du bandeau)</div>
+            <div className="flex items-center justify-between mb-2"><div className="font-semibold text-sm">Articles du jour (ordre du bandeau)</div>
+              <Button size="sm" variant="outline" onClick={() => setQuick(true)} data-testid="quick-item">+ Ajouter un article</Button></div>
             {order.map((iid, idx) => {
               const it = byId[iid]; const st = stateById[iid]; if (!it) return null;
               return (
@@ -379,7 +384,8 @@ export function MerchantLiveControl() {
         <div className="space-y-3">
           {running && (
             <div className="border border-red-500 bg-red-50/40 rounded-xl p-3">
-              <div className="flex items-center justify-between"><b>{running.name}</b><Button size="sm" variant="destructive" onClick={() => stopA(running)}>Arrêter l'enchère</Button></div>
+              <div className="flex items-center justify-between gap-2"><b>{running.name}</b><Button size="sm" variant="destructive" onClick={() => stopA(running)}>Arrêter l'enchère</Button></div>
+              <Button className="w-full mt-2 bg-green-600 hover:bg-green-700 text-base h-12" disabled={!running.last_bidder} onClick={() => validateA(running)} data-testid="validate-bid">✔ VALIDER l'enchère de {running.last_bidder || "—"}</Button>
               <div className="text-sm mt-1">Prix actuel <b>{fmt(running.current_price, running.currency)}</b> · {running.bid_count} enchères · {running.bidders} participants · dernier : {running.last_bidder || "—"}</div>
               <Button size="sm" variant="ghost" onClick={() => showBids(running)}>Voir les enchères reçues</Button>
             </div>)}
@@ -413,6 +419,7 @@ export function MerchantLiveControl() {
           </div>
         </div>
       </div>
+      {quick && <ItemForm item={{}} date={new Date().toISOString().slice(0, 10)} shop={{ id: live.shop_id }} products={[]} quickLiveId={id} onClose={(r) => { setQuick(false); if (r) reload(); }} />}
       {override && (
         <Dialog open onOpenChange={() => setOverride(null)}>
           <DialogContent>

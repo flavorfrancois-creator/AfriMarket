@@ -178,7 +178,8 @@ class LiveIn(BaseModel):
 
 class ItemIn(BaseModel):
     date: str
-    product_id: str
+    product_id: Optional[str] = None    # vide = article libre (hors boutique en ligne)
+    currency: Optional[str] = None
     name: Optional[str] = None
     description: Optional[str] = None
     image: Optional[str] = None
@@ -200,6 +201,7 @@ class ItemIn(BaseModel):
 
 
 class ItemPatch(BaseModel):
+    currency: Optional[str] = None
     name: Optional[str] = None
     description: Optional[str] = None
     image: Optional[str] = None
@@ -231,7 +233,7 @@ class AuctionStartReq(BaseModel):
 
 
 class BidReq(BaseModel):
-    amount: float = Field(gt=0)
+    amount: Optional[float] = Field(None, gt=0)   # vide = bouton « + » : montant minimum suivant
 
 
 class ChatReq(BaseModel):
@@ -288,6 +290,8 @@ def _pub_auction(a: dict, viewer_id: Optional[str]) -> dict:
         "has_reserve": a.get("reserve_price") is not None,
         "winner": a.get("winner_alias"), "result": a.get("result"),
         "you_lead": bool(viewer_id and a.get("last_bidder_id") == viewer_id),
+        "you_in": bool(viewer_id and viewer_id in a.get("bidder_ids", [])),
+        "you_withdrawn": bool(viewer_id and viewer_id in a.get("withdrawn_ids", [])),
         "you_won": bool(viewer_id and a.get("winner_id") == viewer_id),
         "order_id": a.get("order_id") if viewer_id and a.get("winner_id") == viewer_id else None,
     }
@@ -559,24 +563,28 @@ async def report_live(live_id: str, req: ReportReq, user: dict = Depends(get_cur
 async def _create_live_order(live: dict, item: dict, buyer_id: str, unit_price: float, source: str, auction_id: str = None) -> Optional[dict]:
     """Reserve catalog stock and create an unpaid order (payment is a separate, explicit step)."""
     shop = await db.shops.find_one({"id": item["shop_id"]})
-    product = await db.products.find_one({"id": item["product_id"]})
+    free = not item.get("product_id")
+    product = {"id": None, "name": item["name"], "image": item.get("image", ""), "category": None, "shipping_fee": 0} if free \
+        else await db.products.find_one({"id": item["product_id"]})
     buyer = await db.users.find_one({"_id": ObjectId(buyer_id)})
     if not shop or not product or not buyer:
         return None
-    upd = await db.products.find_one_and_update({"id": product["id"], "stock": {"$gte": 1}}, {"$inc": {"stock": -1, "sold": 1}})
-    if not upd:
-        return None
+    if not free:
+        upd = await db.products.find_one_and_update({"id": product["id"], "stock": {"$gte": 1}}, {"$inc": {"stock": -1, "sold": 1}})
+        if not upd:
+            return None
+    cur = item.get("currency") or shop["currency"]
     settings = await get_settings()
     ls = await live_settings()
     rate = ls["commission_percent"] if ls["commission_percent"] is not None else resolve_commission_rate(shop, product.get("category"), settings)
     rate = float(rate or 0)
     price = round(float(unit_price), 2)
     shipping = round(float(product.get("shipping_fee", 0) or 0), 2)
-    bcur = fx.buyer_currency({**buyer, "id": buyer_id}) or shop["currency"]
+    bcur = fx.buyer_currency({**buyer, "id": buyer_id}) or cur
     try:
-        r = await fx.rate(shop["currency"], bcur)
+        r = await fx.rate(cur, bcur)
     except Exception:
-        bcur, r = shop["currency"], 1.0
+        bcur, r = cur, 1.0
     minutes = live.get("payment_deadline_minutes") or ls["default_payment_deadline_minutes"]
     minutes = min(int(minutes), ls["max_payment_deadline_minutes"])
     deadline = _iso(_now() + timedelta(minutes=minutes))
@@ -588,8 +596,8 @@ async def _create_live_order(live: dict, item: dict, buyer_id: str, unit_price: 
         "items": [{"product_id": product["id"], "name": item["name"], "image": item.get("image") or product.get("image", ""),
                    "variant_id": None, "variant_label": "", "qty": 1, "unit_price": price, "line_total": price,
                    "bonus": 0, "recette": 0, "margin": 0}],
-        "subtotal": price, "shipping": shipping, "total": round(price + shipping, 2), "currency": shop["currency"],
-        "currency_symbol": shop.get("currency_symbol", ""), "status": "EN_ATTENTE", "payment_method": None,
+        "subtotal": price, "shipping": shipping, "total": round(price + shipping, 2), "currency": cur,
+        "currency_symbol": shop.get("currency_symbol", "") if cur == shop["currency"] else cur, "status": "EN_ATTENTE", "payment_method": None,
         "payment_provider": None, "payment_api": None, "payment_status": "PENDING_PAYMENT", "wallet_paid": 0, "provider_paid": 0,
         "buyer_currency": bcur, "fx_rate": r, "buyer_subtotal": round(price * r, 2), "buyer_shipping": round(shipping * r, 2),
         "buyer_total": round((price + shipping) * r, 2), "international": False, "distance_km": 0, "weight_kg": 0,
@@ -647,7 +655,8 @@ async def _expire_unpaid():
                                                  "$push": {"status_history": {"status": "ANNULEE", "at": now_iso(), "by": "system"}}})
         if not o:
             return
-        await db.products.update_one({"id": o["items"][0]["product_id"]}, {"$inc": {"stock": 1, "sold": -1}})
+        if o["items"][0].get("product_id"):
+            await db.products.update_one({"id": o["items"][0]["product_id"]}, {"$inc": {"stock": 1, "sold": -1}})
         await db.live_items.update_one({"id": o.get("live_item_id")}, {"$inc": {"qty": 1}})
         await db.live_sessions.update_one({"id": o["live_id"]}, {"$inc": {"sold_count": -1, "revenue": -o["subtotal"], "unpaid_count": 1}})
         if o.get("live_auction_id"):
@@ -715,10 +724,12 @@ async def place_bid(live_id: str, aid: str, req: BidReq, user: dict = Depends(ge
     if await db.live_blocked.find_one({"live_id": live_id, "user_id": user["id"]}):
         raise HTTPException(status_code=403, detail="Vous êtes bloqué sur ce live")
     _throttle(f"bid:{user['id']}", 0.8)
-    amount = round(float(req.amount), 2)
     a0 = await db.live_auctions.find_one({"id": aid, "live_id": live_id}, {"_id": 0})
     if not a0:
         raise HTTPException(status_code=404, detail="Enchère introuvable")
+    if user["id"] in a0.get("withdrawn_ids", []):
+        raise HTTPException(status_code=403, detail="Vous vous êtes retiré de cette enchère")
+    amount = round(float(req.amount if req.amount is not None else a0["min_next"]), 2)
     if amount > max(a0["current_price"], a0["start_price"]) * 100:
         raise HTTPException(status_code=400, detail="Montant aberrant")
     n = _now()
@@ -726,7 +737,7 @@ async def place_bid(live_id: str, aid: str, req: BidReq, user: dict = Depends(ge
     next_min = round(amount + _increment(amount, a0["base_increment"], a0.get("tiers")), 2)
     prev = await db.live_auctions.find_one_and_update(
         {"id": aid, "live_id": live_id, "status": "RUNNING", "ends_at": {"$gt": _iso(n)}, "min_next": {"$lte": amount},
-         "last_bidder_id": {"$ne": user["id"]}},
+         "last_bidder_id": {"$ne": user["id"]}, "withdrawn_ids": {"$ne": user["id"]}},
         [{"$set": {
             "prev_bidder_id": "$last_bidder_id", "prev_price": "$current_price",
             "current_price": amount, "min_next": next_min, "last_bidder_id": user["id"], "last_bidder_alias": _alias(user),
@@ -752,7 +763,7 @@ async def place_bid(live_id: str, aid: str, req: BidReq, user: dict = Depends(ge
     return _pub_auction(await db.live_auctions.find_one({"id": aid}, {"_id": 0}), user["id"])
 
 
-async def _close_auction(aid: str, buyer_id: str = None, due_only: bool = False) -> Optional[dict]:
+async def _close_auction(aid: str, buyer_id: str = None, due_only: bool = False, force: bool = False) -> Optional[dict]:
     flt = {"id": aid, "status": "RUNNING"}
     if due_only:
         flt["ends_at"] = {"$lte": now_iso()}
@@ -769,7 +780,7 @@ async def _close_auction(aid: str, buyer_id: str = None, due_only: bool = False)
         alias = _alias({"name": (u or {}).get("name", "")})
     result, order = "UNSOLD", None
     if winner_id and claimed["bid_count"] + (1 if buyer_id else 0) > 0 and (
-            buyer_id or claimed.get("reserve_price") is None or price >= claimed["reserve_price"]):
+            buyer_id or force or claimed.get("reserve_price") is None or price >= claimed["reserve_price"]):
         reserved = await db.live_items.find_one_and_update({"id": claimed["item_id"], "qty": {"$gte": 1}}, {"$inc": {"qty": -1}})
         if reserved and live:
             order = await _create_live_order(live, item or reserved, winner_id, price, "AUCTION", aid)
@@ -797,6 +808,30 @@ async def _close_auction(aid: str, buyer_id: str = None, due_only: bool = False)
             for uid in claimed.get("bidder_ids", []):
                 await notify(uid, "LIVE", "Enchère terminée", f"{claimed['name']} n'a pas été vendu.", f"/live/{live['id']}")
     return done
+
+
+@router.post("/{live_id}/auctions/{aid}/withdraw")
+async def withdraw_bid(live_id: str, aid: str, user: dict = Depends(get_current_user)):
+    a = await db.live_auctions.find_one({"id": aid, "live_id": live_id, "status": "RUNNING"}, {"_id": 0})
+    if not a:
+        raise HTTPException(status_code=409, detail="Enchère terminée")
+    if user["id"] not in a.get("bidder_ids", []):
+        raise HTTPException(status_code=400, detail="Vous ne participez pas à cette enchère")
+    await db.live_bids.update_many({"auction_id": aid, "user_id": user["id"]}, {"$set": {"withdrawn": True}})
+    await db.live_auctions.update_one({"id": aid}, {"$addToSet": {"withdrawn_ids": user["id"]}, "$pull": {"bidder_ids": user["id"]}})
+    if a.get("last_bidder_id") == user["id"]:
+        top = await db.live_bids.find({"auction_id": aid, "withdrawn": {"$ne": True}}, {"_id": 0}).sort("amount", -1).limit(1).to_list(1)
+        if top:
+            t = top[0]
+            new = {"current_price": t["amount"], "last_bidder_id": t["user_id"], "last_bidder_alias": t["alias"],
+                   "min_next": round(t["amount"] + _increment(t["amount"], a["base_increment"], a.get("tiers")), 2)}
+        else:
+            new = {"current_price": a["start_price"], "last_bidder_id": None, "last_bidder_alias": None, "min_next": a["start_price"]}
+        await db.live_auctions.update_one({"id": aid, "status": "RUNNING", "last_bidder_id": user["id"], "bid_count": a["bid_count"]}, {"$set": new})
+        live = await db.live_sessions.find_one({"id": live_id}, {"_id": 0})
+        if live:
+            await notify(live["owner_id"], "LIVE", "Enchérisseur retiré", f"{_alias(user)} s'est retiré de {a['name']}.", f"/merchant/lives/{live_id}/control")
+    return _pub_auction(await db.live_auctions.find_one({"id": aid}, {"_id": 0}), user["id"])
 
 
 @router.post("/{live_id}/auctions/{aid}/buy-now")
@@ -994,6 +1029,21 @@ async def merchant_stop_auction(live_id: str, aid: str, user: dict = Depends(req
     return _pub_auction(done, None)
 
 
+@router.post("/m/lives/{live_id}/auctions/{aid}/validate")
+async def merchant_validate_bid(live_id: str, aid: str, user: dict = Depends(require_roles("MERCHANT"))):
+    """Adjuge immédiatement l'article au meilleur enchérisseur (commande créée, il passe au paiement)."""
+    await _owner_live(user, live_id)
+    a = await db.live_auctions.find_one({"id": aid, "live_id": live_id}, {"_id": 0})
+    if not a or a["status"] != "RUNNING":
+        raise HTTPException(status_code=409, detail="Enchère déjà terminée")
+    if not a.get("last_bidder_id"):
+        raise HTTPException(status_code=400, detail="Aucune enchère à valider")
+    done = await _close_auction(aid, force=True)
+    if not done:
+        raise HTTPException(status_code=409, detail="Enchère déjà terminée")
+    return _pub_auction(done, None)
+
+
 @router.get("/m/lives/{live_id}/auctions/{aid}/bids")
 async def auction_bids(live_id: str, aid: str, user: dict = Depends(require_roles("MERCHANT"))):
     await _owner_live(user, live_id)
@@ -1001,6 +1051,11 @@ async def auction_bids(live_id: str, aid: str, user: dict = Depends(require_role
 
 
 # ---------------- merchant: daily lists ----------------
+def _cur(c: Optional[str], shop: dict) -> str:
+    c = re.sub(r"[^A-Za-z]", "", c or "").upper()[:5]
+    return c or shop["currency"]
+
+
 async def _product_for_shop(shop: dict, product_id: str) -> dict:
     p = await db.products.find_one({"id": product_id, "shop_id": shop["id"]}, {"_id": 0})
     if not p:
@@ -1025,7 +1080,12 @@ async def daily_dates(shop_id: str, user: dict = Depends(require_roles("MERCHANT
 @router.post("/m/daily")
 async def add_daily_item(req: ItemIn, shop_id: str, user: dict = Depends(require_roles("MERCHANT"))):
     shop = await _my_shop(user, shop_id)
-    p = await _product_for_shop(shop, req.product_id)
+    if req.product_id:
+        p = await _product_for_shop(shop, req.product_id)
+    else:
+        if not (req.name or "").strip():
+            raise HTTPException(status_code=400, detail="Nom de l'article requis")
+        p = {"id": None, "name": req.name.strip()[:150], "description": "", "image": "", "price_simple": 0}
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", req.date) or req.sale_type not in ("DIRECT", "AUCTION"):
         raise HTTPException(status_code=400, detail="Données invalides")
     price = req.price if req.price is not None else float(p.get("price_simple", 0) or 0)
@@ -1045,7 +1105,7 @@ async def add_daily_item(req: ItemIn, shop_id: str, user: dict = Depends(require
           "reserve_price": req.reserve_price, "increment": req.increment, "tiers": req.tiers, "duration_seconds": req.duration_seconds,
           "extension_seconds": req.extension_seconds, "buy_now_price": req.buy_now_price,
           "order": req.order if req.order is not None else cnt, "active": req.active, "available_from": req.available_from,
-          "available_to": req.available_to, "currency": shop["currency"], "created_at": now_iso()}
+          "available_to": req.available_to, "currency": _cur(req.currency, shop), "created_at": now_iso()}
     await db.live_items.insert_one(it)
     it.pop("_id", None)
     return it
@@ -1059,6 +1119,17 @@ async def _item_of(user: dict, item_id: str) -> dict:
     return it
 
 
+@router.post("/m/lives/{live_id}/quick-item")
+async def quick_item(live_id: str, req: ItemIn, user: dict = Depends(require_roles("MERCHANT"))):
+    """Ajoute un article pendant le live (produit de la boutique ou article libre) et l'ajoute au bandeau."""
+    live = await _owner_live(user, live_id)
+    req.date = now_iso()[:10]
+    it = await add_daily_item(req, live["shop_id"], user)
+    if live.get("item_ids"):
+        await db.live_sessions.update_one({"id": live_id}, {"$addToSet": {"item_ids": it["id"]}})
+    return it
+
+
 @router.put("/m/daily/{item_id}")
 async def edit_daily_item(item_id: str, req: ItemPatch, user: dict = Depends(require_roles("MERCHANT"))):
     await _item_of(user, item_id)
@@ -1066,6 +1137,10 @@ async def edit_daily_item(item_id: str, req: ItemPatch, user: dict = Depends(req
     for k in ("available_from", "available_to"):
         if k in req.dict(exclude_unset=True) and req.dict(exclude_unset=True)[k] is None:
             upd[k] = None
+    if "currency" in upd:
+        upd["currency"] = re.sub(r"[^A-Za-z]", "", upd["currency"]).upper()[:5] or None
+        if not upd["currency"]:
+            del upd["currency"]
     if upd.get("sale_type") not in (None, "DIRECT", "AUCTION"):
         raise HTTPException(status_code=400, detail="Type invalide")
     if upd:
@@ -1094,8 +1169,7 @@ async def duplicate_day(body: dict, shop_id: str, user: dict = Depends(require_r
                                                         upsert=True, return_document=ReturnDocument.AFTER)
     base = await db.live_items.count_documents({"shop_id": shop_id, "date": dst})
     for n, it in enumerate(items):
-        p = await db.products.find_one({"id": it["product_id"], "shop_id": shop_id}, {"stock": 1})
-        if not p:
+        if it.get("product_id") and not await db.products.find_one({"id": it["product_id"], "shop_id": shop_id}, {"stock": 1}):
             continue
         it.update({"id": new_id(), "list_id": lst["id"], "date": dst, "order": base + n, "created_at": now_iso(),
                    "available_from": None, "available_to": None})

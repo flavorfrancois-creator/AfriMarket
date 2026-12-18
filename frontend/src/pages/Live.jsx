@@ -3,7 +3,7 @@ import { Link, useParams, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Room, RoomEvent, Track } from "livekit-client";
 import {
-  Radio, Users, Clock, Gavel, ShoppingBag, Send, Maximize, Volume2, VolumeX, Flag, Trash2, Ban, Bell, BellOff, Trophy, List,
+  Radio, Users, Clock, Gavel, ShoppingBag, Send, Maximize, Volume2, VolumeX, Flag, Trash2, Ban, Bell, BellOff, Trophy, List, Plus, X,
 } from "lucide-react";
 import api, { apiErr } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
@@ -291,6 +291,16 @@ export function LiveRoom() {
     try { await api.post(`/live/${id}/auctions/${a.id}/bid`, { amount: parseFloat(amount) }); toast.success("Enchère enregistrée"); setBidOpen(false); }
     catch (e) { toast.error(apiErr(e)); }
   };
+  const quickBid = async () => {
+    if (needLogin()) return;
+    try { await api.post(`/live/${id}/auctions/${a.id}/bid`, {}); toast.success("Enchère enregistrée"); }
+    catch (e) { toast.error(apiErr(e)); }
+  };
+  const withdraw = async () => {
+    if (!window.confirm("Vous retirer de cette enchère ? Vous ne pourrez plus enchérir sur cet article.")) return;
+    try { await api.post(`/live/${id}/auctions/${a.id}/withdraw`); toast.success("Vous vous êtes retiré de l'enchère"); }
+    catch (e) { toast.error(apiErr(e)); }
+  };
   const buyNow = async () => {
     if (needLogin()) return;
     try { const { data } = await api.post(`/live/${id}/auctions/${a.id}/buy-now`); toast.success("Article acheté !"); setBidOpen(false); setPayOrderFrom(data); }
@@ -348,10 +358,18 @@ export function LiveRoom() {
                   <div>Participants<div className="font-semibold">{a.bidders} · {a.bid_count} enchères</div></div>
                 </div>
                 {a.has_reserve && <p className="text-[11px] mt-1">{a.reserve_met ? "✅ Prix de réserve atteint" : "Prix de réserve non atteint"}</p>}
-                <Button className="w-full mt-3 bg-red-600 hover:bg-red-700 text-base h-11" disabled={remaining <= 0 || d.is_owner}
-                  onClick={() => { if (needLogin()) return; setAmount(String(a.min_next)); setBidOpen(true); }} data-testid="bid-button">
-                  <Gavel className="w-4 h-4 mr-2" /> ENCHÉRIR
-                </Button>
+                <div className="flex gap-3 mt-3">
+                  <button type="button" disabled={remaining <= 0 || d.is_owner || a.you_lead || a.you_withdrawn} onClick={quickBid} data-testid="bid-plus"
+                    className="flex-1 h-20 rounded-2xl bg-green-600 hover:bg-green-700 active:scale-95 text-white flex flex-col items-center justify-center disabled:opacity-40 shadow-lg">
+                    <Plus className="w-10 h-10" strokeWidth={4} /><span className="text-xs font-semibold">{a.you_lead ? "Vous êtes en tête" : a.you_withdrawn ? "Retiré" : `Enchérir ${fmt(a.min_next, a.currency)}`}</span>
+                  </button>
+                  <button type="button" disabled={!a.you_in} onClick={withdraw} data-testid="bid-withdraw"
+                    className="w-24 h-20 rounded-2xl bg-red-600 hover:bg-red-700 active:scale-95 text-white flex flex-col items-center justify-center disabled:opacity-30 shadow-lg">
+                    <X className="w-8 h-8" strokeWidth={4} /><span className="text-xs font-semibold">Me retirer</span>
+                  </button>
+                </div>
+                <button type="button" className="text-[11px] underline mt-1" disabled={remaining <= 0 || d.is_owner}
+                  onClick={() => { if (needLogin()) return; setAmount(String(a.min_next)); setBidOpen(true); }} data-testid="bid-button">Proposer un autre montant</button>
                 {a.buy_now_price && a.current_price < a.buy_now_price && !d.is_owner && (
                   <Button variant="outline" className="w-full mt-2" onClick={buyNow}>Achat immédiat · {fmt(a.buy_now_price, a.currency)}</Button>)}
               </>
