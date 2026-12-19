@@ -217,7 +217,7 @@ export function MerchantLives() {
   return (
     <div data-testid="merchant-lives">
       <PageHeader title="Mes lives" subtitle="Créez et diffusez vos émissions de vente en direct"
-        action={<Button onClick={() => setForm({})}><Plus className="w-4 h-4 mr-1" /> Créer un live</Button>} />
+        action={<><Link to="/merchant/auto-lives"><Button variant="outline" className="mr-2">Mode automatique</Button></Link><Button onClick={() => setForm({})}><Plus className="w-4 h-4 mr-1" /> Créer un live</Button></>} />
       {!cfg.video_configured && <div className="mb-3 p-3 rounded-lg bg-amber-50 border border-amber-300 text-sm">Le service vidéo (LiveKit) n'est pas encore configuré par l'administrateur : la diffusion est indisponible.</div>}
       <Tabs defaultValue="lives">
         <TabsList><TabsTrigger value="lives">Mes lives</TabsTrigger><TabsTrigger value="daily">Articles du jour</TabsTrigger><TabsTrigger value="stats">Statistiques</TabsTrigger></TabsList>

@@ -5554,8 +5554,10 @@ app.include_router(categories.router)
 app.include_router(sms_relay.router)
 import live
 import live_cast
+import live_auto
 app.include_router(live.router)
 app.include_router(live_cast.router)
+app.include_router(live_auto.router)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=False,
@@ -5569,6 +5571,7 @@ app.add_middleware(
 async def startup():
     await live.setup_live()
     await live_cast.setup_cast()
+    await live_auto.setup_auto()
     asyncio.create_task(_promo_loop())
     await db.users.create_index("email", unique=True)
     await db.password_reset_tokens.create_index("expires_at", expireAfterSeconds=0)

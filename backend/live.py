@@ -922,7 +922,7 @@ async def create_live(req: LiveIn, shop_id: str, user: dict = Depends(require_ro
 @router.get("/m/lives")
 async def my_lives(shop_id: str, user: dict = Depends(require_roles("MERCHANT"))):
     await _my_shop(user, shop_id)
-    return await db.live_sessions.find({"shop_id": shop_id}, {"_id": 0}).sort("created_at", -1).to_list(300)
+    return await db.live_sessions.find({"shop_id": shop_id, "mode": {"$ne": "AUTO"}}, {"_id": 0}).sort("created_at", -1).to_list(300)
 
 
 @router.get("/m/lives/{live_id}")
@@ -967,6 +967,8 @@ async def feature_item(live_id: str, body: dict, user: dict = Depends(require_ro
 @router.post("/m/lives/{live_id}/start")
 async def start_live(live_id: str, user: dict = Depends(require_roles("MERCHANT"))):
     live = await _owner_live(user, live_id)
+    if live.get("mode") == "AUTO":
+        raise HTTPException(status_code=409, detail="Ce live automatique démarre à l'heure programmée")
     shop = await _my_shop(user, live["shop_id"])
     await _check_shop_can_live(shop)
     claimed = await db.live_sessions.find_one_and_update({"id": live_id, "status": "SCHEDULED"},
