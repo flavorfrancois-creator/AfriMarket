@@ -235,6 +235,7 @@ function SchedulesTab({ shop, playlists }) {
         <div key={a.id} className="bg-card border rounded-lg p-3 flex flex-wrap items-center gap-3">
           <div className="flex-1 min-w-[180px]"><div className="font-semibold text-sm">{a.title} <span className="text-xs px-1.5 rounded bg-muted">{AST[a.state] || a.state}</span></div>
             <div className="text-xs text-muted-foreground">{new Date(a.scheduled_at).toLocaleString("fr-FR")} · {a.timezone} · {a.item_count} produit(s)</div></div>
+          {["SCHEDULED", "STARTING", "LIVE", "PAUSED", "ENDING"].includes(a.state) && <Link to={`/merchant/auto-lives/${a.id}`}><Button size="sm">Lecteur & suivi</Button></Link>}
           {a.state === "SCHEDULED" && <><Button size="sm" variant="outline" onClick={() => edit(a)}>Modifier</Button><Button size="sm" variant="ghost" onClick={() => cancel(a)}>Annuler</Button></>}
         </div>))}
         {!rows.length && <EmptyState title="Aucune émission automatique" description="Programmez une émission à partir d'une playlist." />}</div>

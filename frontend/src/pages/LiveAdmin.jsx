@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LiveBadge, fmt } from "@/pages/Live";
+import { AutoLivesAdmin } from "@/pages/AutoPlayer";
 import { StatsView } from "@/pages/LiveManage";
 
 export function AdminLive() {
@@ -51,7 +52,7 @@ export function AdminLive() {
     <div data-testid="admin-live">
       <PageHeader title="Gestion Live Shopping" subtitle={`${ov.stats.live_now} live(s) en cours · ${ov.open_reports} signalement(s) ouvert(s)`} />
       <Tabs defaultValue="lives">
-        <TabsList><TabsTrigger value="lives">Lives</TabsTrigger><TabsTrigger value="reports">Signalements</TabsTrigger><TabsTrigger value="auctions">Enchères</TabsTrigger><TabsTrigger value="stats">Statistiques</TabsTrigger><TabsTrigger value="settings">Règles & commissions</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="lives">Lives</TabsTrigger><TabsTrigger value="reports">Signalements</TabsTrigger><TabsTrigger value="auctions">Enchères</TabsTrigger><TabsTrigger value="autolives">Lives automatiques</TabsTrigger><TabsTrigger value="stats">Statistiques</TabsTrigger><TabsTrigger value="settings">Règles & commissions</TabsTrigger></TabsList>
         <TabsContent value="lives">
           {lives.length === 0 ? <EmptyState title="Aucun live" description="" /> : <div className="space-y-2 mt-3">{lives.map((l) => (
             <div key={l.id} className="bg-card border rounded-lg p-3 flex flex-wrap items-center gap-3 text-sm">
@@ -74,6 +75,7 @@ export function AdminLive() {
               {bids[a.id] && <div className="text-xs mt-1 pl-2">{bids[a.id].map((b) => <div key={b.id}>{new Date(b.at).toLocaleString("fr-FR")} · {b.alias} · {fmt(b.amount, a.currency)}{b.ip ? ` · ${b.ip}` : ""}</div>)}</div>}
             </div>))}{auctions.length === 0 && <EmptyState title="Aucune enchère" description="" />}</div>
         </TabsContent>
+        <TabsContent value="autolives"><AutoLivesAdmin /></TabsContent>
         <TabsContent value="stats"><div className="mt-3"><StatsView s={ov.stats} /></div></TabsContent>
         <TabsContent value="settings">
           <LiveKitForm />

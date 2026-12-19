@@ -9,6 +9,7 @@ import { LiveHome, LiveRoom, ClientLiveBids } from "@/pages/Live";
 import { MerchantLives, MerchantLiveControl } from "@/pages/LiveManage";
 import { LiveOverlay, MerchantDestinations } from "@/pages/LiveCast";
 import { MerchantAutoLives } from "@/pages/LiveAuto";
+import AutoPlayer, { AutoSecondScreen } from "@/pages/AutoPlayer";
 import { AdminLive } from "@/pages/LiveAdmin";
 import { PrivateClientProvider } from "@/context/PrivateClientContext";
 import { CurrencyProvider } from "@/context/CurrencyContext";
@@ -105,6 +106,8 @@ function App() {
                   <Route path="products" element={<MerchantProducts />} />
                   <Route path="lives" element={<MerchantLives />} />
                   <Route path="auto-lives" element={<MerchantAutoLives />} />
+                  <Route path="auto-lives/:id" element={<AutoPlayer />} />
+                  <Route path="auto-lives/:id/second" element={<AutoSecondScreen />} />
                   <Route path="live-destinations" element={<MerchantDestinations />} />
                   <Route path="lives/:id/control" element={<MerchantLiveControl />} />
                   <Route path="orders" element={<MerchantOrders />} />

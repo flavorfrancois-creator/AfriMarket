@@ -35,6 +35,21 @@ export const ItemBadge = ({ it }) => {
   return <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-green-600 text-white">ACHAT DIRECT</span>;
 };
 
+function LateBid({ liveId, item, needLogin }) {
+  const [v, setV] = useState("");
+  const send = async () => {
+    if (needLogin()) return;
+    try { await api.post(`/live-auto/${liveId}/late-bid`, { item_id: item.id, amount: Number(v) }); toast.success("Offre transmise au vendeur"); setV(""); } catch (e) { toast.error(apiErr(e)); }
+  };
+  return (
+    <div className="border rounded-lg p-2 space-y-1">
+      <p className="text-xs text-muted-foreground">Enchère terminée, mais il reste du stock. Proposez un prix : le vendeur pourra rouvrir une enchère.</p>
+      <div className="flex gap-2"><input type="number" value={v} onChange={(e) => setV(e.target.value)} placeholder="Votre offre" className="h-9 flex-1 rounded-md border bg-background px-2 text-sm" />
+        <Button size="sm" onClick={send} disabled={!v}>Proposer</Button></div>
+    </div>
+  );
+}
+
 function useTick(ms = 250) {
   const [, setT] = useState(0);
   useEffect(() => { const i = setInterval(() => setT((x) => x + 1), ms); return () => clearInterval(i); }, [ms]);
@@ -429,6 +444,7 @@ export function LiveRoom() {
             <div className="text-lg font-bold text-primary">{fmt(item.current_price ?? item.price ?? item.start_price, item.currency)}</div>
             {item.sale_type === "DIRECT" && item.state === "AVAILABLE" && !d.is_owner && <Button onClick={() => buyDirect(item)}><ShoppingBag className="w-4 h-4 mr-2" /> Acheter maintenant</Button>}
             {item.state === "AUCTION_RUNNING" && <Button className="bg-red-600 hover:bg-red-700" onClick={() => { setItem(null); if (!needLogin()) { setAmount(String(a.min_next)); setBidOpen(true); } }}>Participer à l'enchère</Button>}
+            {state.auto?.item_status?.[item.id]?.late_ok && !d.is_owner && <LateBid liveId={d.live?.id || id} item={item} needLogin={needLogin} />}
             {item.sale_type === "AUCTION" && item.state === "AVAILABLE" && <p className="text-xs text-muted-foreground">Cet article sera mis aux enchères pendant le live.</p>}
           </>}
         </DialogContent>

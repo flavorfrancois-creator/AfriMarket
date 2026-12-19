@@ -64,6 +64,12 @@ def presign(c: dict, method: str, key: str, content_type: Optional[str] = None, 
     return _client(c).generate_presigned_url("put_object" if method == "PUT" else "get_object", Params=params, ExpiresIn=expires)
 
 
+async def auto_limits() -> dict:
+    d = await db.platform_settings.find_one({"_id": "autolimits"}) or {}
+    return {"max_total_minutes": int(d.get("max_total_minutes", 720)), "max_concurrent": int(d.get("max_concurrent", 20)),
+            "max_server_publishers": int(d.get("max_server_publishers", 5))}
+
+
 async def alog(auto_id: str, kind: str, msg: str, level: str = "info", **extra):
     await db.automated_live_events.insert_one({"id": new_id(), "auto_id": auto_id, "kind": kind, "msg": msg[:500],
                                                "level": level, "at": now_iso(), **extra})
@@ -469,6 +475,9 @@ async def _validated(req: AutoLiveIn, user: dict, shop_id: str, exclude_id: Opti
     s = req.settings
     if s.auction_mode not in ("VIDEO_BOUND", "INDEPENDENT") or s.unsold_policy not in UNSOLD or req.duration_mode not in ("FIXED", "PLAYLIST"):
         raise HTTPException(status_code=400, detail="Paramètres invalides")
+    lim = await auto_limits()
+    if (req.total_minutes if req.duration_mode == "FIXED" else req.max_safety_minutes) > lim["max_total_minutes"]:
+        raise HTTPException(status_code=400, detail=f"Durée maximale autorisée par la plateforme : {lim['max_total_minutes']} min")
     when = _to_utc(req.date, req.time, req.timezone)
     if when < _now() + timedelta(minutes=1):
         raise HTTPException(status_code=400, detail="La date de diffusion doit être dans le futur")

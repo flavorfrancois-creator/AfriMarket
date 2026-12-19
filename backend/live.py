@@ -409,7 +409,7 @@ async def toggle_reminder(live_id: str, user: dict = Depends(get_current_user)):
 # ---------------- room: state + poll ----------------
 async def _snapshot(live: dict, viewer_id: Optional[str]) -> dict:
     items = await _live_items(live)
-    running = await db.live_auctions.find({"live_id": live["id"], "status": "RUNNING"}, {"_id": 0}).to_list(10)
+    running = await db.live_auctions.find({"live_id": live["id"], "status": "RUNNING"}, {"_id": 0}).to_list(30)
     by_item = {a["item_id"]: a for a in running}
     last = await db.live_auctions.find_one({"live_id": live["id"], "status": {"$in": ["ENDED", "UNSOLD"]}}, {"_id": 0},
                                            sort=[("closed_at", -1)])
@@ -417,9 +417,15 @@ async def _snapshot(live: dict, viewer_id: Optional[str]) -> dict:
     viewers = await _viewers(live["id"])
     if viewers > live.get("peak_viewers", 0):
         await db.live_sessions.update_one({"id": live["id"]}, {"$max": {"peak_viewers": viewers}})
+    auto = None
+    if live.get("mode") == "AUTO":
+        from live_auto_engine import public_state
+        auto = await public_state(live, running)
+        cur = next((a for a in running if a["item_id"] == auto.get("current_item_id")), cur)
     return {"status": live["status"], "viewers": viewers, "featured_item_id": live.get("featured_item_id"),
             "items": [_pub_item(i, by_item.get(i["id"])) for i in items],
             "auction": _pub_auction(cur, viewer_id) if cur else None,
+            "auctions": [_pub_auction(a, viewer_id) for a in running] if auto else None, "auto": auto,
             "last_result": _pub_auction(last, viewer_id) if last and not cur and last.get("closed_at", "") > _iso(_now() - timedelta(seconds=30)) else None,
             "server_time": now_iso()}
 
@@ -689,7 +695,7 @@ async def _start_auction(live: dict, item: dict, over: dict) -> dict:
          "currency": item.get("currency"), "start_price": start, "current_price": start, "min_next": start, "base_increment": base_inc,
          "tiers": item.get("tiers") or [], "reserve_price": float(reserve) if reserve else None,
          "buy_now_price": float(buy_now) if buy_now else None, "duration_seconds": dur, "extension_seconds": max(0, ext),
-         "status": "RUNNING", "active_flag": True, "started_at": now_iso(), "ends_at": _iso(_now() + timedelta(seconds=dur)), "bid_count": 0,
+         "status": "RUNNING", "active_flag": not over.get("multi"), "started_at": now_iso(), "ends_at": _iso(_now() + timedelta(seconds=dur)), "bid_count": 0,
          "bidder_ids": [], "last_bidder_id": None, "last_bidder_alias": None, "created_at": now_iso()}
     # one running auction per live, enforced by a unique partial index
     try:

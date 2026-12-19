@@ -30,3 +30,11 @@ Les nouvelles données sont dans des collections `live_*` ; les commandes live s
 - Limites des plateformes : TikTok (RTMP réservé aux comptes éligibles, clé via LIVE Studio), Facebook (clé à usage unique par direct), YouTube (direct activé). L'OAuth officiel nécessite des applications développeur validées par chaque plateforme ; non inclus tant que ces identifiants n'existent pas.
 - Les enchères restent uniquement sur Africashop ; aucun commentaire social n'est interprété comme une enchère.
 - WhatsApp Business (Cloud API Meta) : notifications uniquement, aux clients ayant donné leur consentement. Renseigner Phone number ID, jeton et 4 modèles approuvés (début, rappel, produits, résultats) ; variables : {{1}} boutique, {{2}} titre, {{3}} lien, {{4}} détail.
+
+## Live automatique (hybride navigateur / serveur)
+
+- **Diffusion hybride** : la page « Lecteur & suivi » (`/merchant/auto-lives/:id`) publie la vidéo dans la salle LiveKit tant que l'onglet est ouvert et activé. Sans battement navigateur (> 8 s), le serveur prend le relais (FFmpeg → LiveKit Ingress RTMP) et se retire dès le retour du navigateur. Nécessite LiveKit **Ingress** et ffmpeg (Dockerfile).
+- **Stockage vidéo** : S3 compatible (Admin → Live → Stockage). CORS du bucket : GET et PUT depuis africashop.win (GET anonyme requis pour le lecteur navigateur).
+- **Une seule enchère à la fois.** S'il reste du stock après une vente, l'article est reprogrammé à la fin de la playlist. Les clients peuvent proposer un prix sur un article passé encore en stock ; le commerçant voit ces offres sur le **second écran** (`/merchant/auto-lives/:id/second`) et peut **rouvrir** l'enchère en parallèle (écran principal = enchère courante).
+- Limites : Admin → Lives automatiques (durée max, lives simultanés, diffusions serveur).
+- Non testé en production : à valider de bout en bout (S3, Ingress, FFmpeg).
