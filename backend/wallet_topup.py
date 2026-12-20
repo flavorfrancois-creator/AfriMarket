@@ -7,16 +7,22 @@ its API is documented) or an explicit finance-admin confirmation. Credit goes th
 The link code, URL and keys come from the per-country pay API (kind PAYMENT/BOTH, provider MONITY_WORLD, `merchant_id` =
 widget link code, `api_url` = origin).
 """
+import hashlib
+import hmac
+import json
+import os
 import re
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
+import admin_alerts
 import ledger
 from business import audit_log, notify
 from db import db, new_id, now_iso, serialize
+from messaging import _dec
 from payapis import ensure_country_enabled
 from rbac import require_module
 from security import get_current_user
@@ -111,6 +117,54 @@ async def client_result(tid: str, req: ClaimReq, user: dict = Depends(get_curren
         await db.wallet_topups.update_one({"id": tid}, {"$set": {"status": "FAILED", "closed_at": now_iso()}})
         t = await db.wallet_topups.find_one({"id": tid})
     return {"topup": serialize(t)}
+
+
+def signature_ok(secret: str, raw: bytes, header: str) -> bool:
+    """HMAC-SHA256 (hex) of the raw body with the shop secret key; an optional `sha256=` prefix is accepted."""
+    given = (header or "").strip().lower().removeprefix("sha256=")
+    expected = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    return bool(given) and hmac.compare_digest(given, expected)
+
+
+@router.post("/payments/monity/webhook")
+async def monity_webhook(request: Request):
+    """Server-to-server notification from Monity World. Trusted only after the signature is verified with the secret
+    key of the pay API that created the top-up (one URL serves every country)."""
+    raw = await request.body()
+    try:
+        body = json.loads(raw)
+        ref = str(body.get("order_ref") or body.get("ref") or "")
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=400, detail="Corps invalide")
+    t = await db.wallet_topups.find_one({"ref": ref}) if ref.startswith("TOPUP-") else None
+    api = await db.pay_apis.find_one({"id": t["api_id"]}) if t else None
+    if not t or not api or not api.get("secret_key_enc"):
+        raise HTTPException(status_code=404, detail="Référence inconnue")
+    header = request.headers.get(os.environ.get("MONITY_SIGNATURE_HEADER", "X-Monity-Signature"), "")
+    if not signature_ok(_dec(api["secret_key_enc"]), raw, header):
+        raise HTTPException(status_code=401, detail="Signature invalide")
+    if t["status"] in ("CREDITED", "FAILED"):
+        return {"ok": True, "status": t["status"]}
+    if body.get("status") != "succeeded":
+        await db.wallet_topups.update_one({"id": t["id"], "status": {"$in": ["PENDING", "AWAITING_CONFIRMATION"]}},
+                                          {"$set": {"status": "FAILED", "reason": str(body.get("reason") or "")[:200], "closed_at": now_iso()}})
+        return {"ok": True, "status": "FAILED"}
+    tx = str(body.get("transaction_id") or "").strip()
+    try:
+        amount_ok = abs(float(body.get("amount")) - t["amount"]) < 0.01
+    except (TypeError, ValueError):
+        amount_ok = False
+    if not TX_RE.match(tx) or not amount_ok or str(body.get("currency") or "").upper() != t["currency"].upper():
+        await admin_alerts.raise_alert("FINANCIAL_ANOMALY", f"Webhook Monity World incohérent pour {ref} (montant, devise ou transaction).",
+                                       ref=ref, dedupe=f"topup-mismatch:{t['id']}")
+        raise HTTPException(status_code=422, detail="Montant, devise ou transaction incohérents")
+    try:
+        await db.wallet_topups.update_one({"id": t["id"], "status": {"$in": ["PENDING", "AWAITING_CONFIRMATION"]}},
+                                          {"$set": {"provider_tx": tx, "claimed_at": now_iso(), "status": "AWAITING_CONFIRMATION"}})
+    except DuplicateKeyError:
+        raise HTTPException(status_code=409, detail="Transaction déjà utilisée")
+    out = await credit(await db.wallet_topups.find_one({"id": t["id"]}), "monity-webhook", "WEBHOOK_SIGNED")
+    return {"ok": True, "status": out["status"]}
 
 
 @router.get("/wallet/topups")

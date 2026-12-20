@@ -56,3 +56,29 @@ def test_requires_monity_config_and_valid_tx(d):
     with pytest.raises(HTTPException) as e:
         run(wt.create_topup(wt.TopupReq(amount=5), U))
     assert e.value.status_code == 409
+
+
+def _hook(body, secret, sig=None):
+    import hashlib, hmac, json
+    from starlette.requests import Request
+    raw = json.dumps(body).encode()
+    s = sig or hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    async def receive():
+        return {"type": "http.request", "body": raw, "more_body": False}
+    req = Request({"type": "http", "method": "POST", "headers": [(b"x-monity-signature", s.encode())]}, receive)
+    return run(wt.monity_webhook(req))
+
+
+def test_signed_webhook_credits_once_and_rejects_bad_signature_or_amount(d, monkeypatch):
+    monkeypatch.setattr(wt, "_dec", lambda v: "SECRET")
+    run(d.pay_apis.update_one({"id": "p1"}, {"$set": {"secret_key_enc": "x"}}))
+    t = run(wt.create_topup(wt.TopupReq(amount=2500), U))["topup"]
+    good = {"status": "succeeded", "transaction_id": "TX-77", "amount": 2500, "currency": "XAF", "order_ref": t["ref"]}
+    with pytest.raises(HTTPException) as e:
+        _hook(good, "SECRET", sig="0" * 64)
+    assert e.value.status_code == 401 and bal() == 0
+    with pytest.raises(HTTPException) as e:
+        _hook({**good, "amount": 1}, "SECRET")
+    assert e.value.status_code == 422 and bal() == 0
+    assert _hook(good, "SECRET")["status"] == "CREDITED"
+    assert _hook(good, "SECRET")["status"] == "CREDITED" and bal() == 2500
