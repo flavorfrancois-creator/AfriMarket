@@ -97,8 +97,8 @@ async def client_result(tid: str, req: ClaimReq, user: dict = Depends(get_curren
     if t["status"] not in ("PENDING", "AWAITING_CONFIRMATION"):
         return {"topup": serialize(t)}
     if req.status != "succeeded":
-        await db.wallet_topups.update_one({"id": tid, "status": "PENDING"}, {"$set": {
-            "status": "FAILED", "reason": (req.reason or "")[:200], "closed_at": now_iso()}})
+        # an unsigned "failed" claim must not close the top-up: only the signed webhook is authoritative
+        await db.wallet_topups.update_one({"id": tid, "status": "PENDING"}, {"$set": {"reason": (req.reason or "")[:200]}})
         return {"topup": serialize(await db.wallet_topups.find_one({"id": tid}))}
     tx = (req.transaction_id or "").strip()
     if not TX_RE.match(tx):
@@ -174,18 +174,33 @@ async def my_topups(user: dict = Depends(get_current_user)):
 
 
 @router.get("/admin/wallet-topups")
-async def admin_list(status: Optional[str] = "AWAITING_CONFIRMATION", user: dict = Depends(require_module("finance"))):
-    rows = await db.wallet_topups.find({"status": status} if status else {}).sort("created_at", -1).to_list(200)
+async def admin_list(status: Optional[str] = None, user: dict = Depends(require_module("finance"))):
+    rows = await db.wallet_topups.find({"status": status} if status else {"status": {"$in": ["PENDING", "AWAITING_CONFIRMATION"]}}).sort("created_at", -1).to_list(200)
     return {"topups": [serialize(r) for r in rows]}
 
 
+class AdminConfirmReq(BaseModel):
+    transaction_id: Optional[str] = None
+
+
 @router.post("/admin/wallet-topups/{tid}/confirm")
-async def admin_confirm(tid: str, user: dict = Depends(require_module("finance"))):
+async def admin_confirm(tid: str, req: AdminConfirmReq = AdminConfirmReq(), user: dict = Depends(require_module("finance"))):
+    """Recovery path: Monity World sends the webhook only once, so a lost one is settled here after checking the
+    transaction in the Monity World back office."""
     t = await db.wallet_topups.find_one({"id": tid})
     if not t:
         raise HTTPException(status_code=404, detail="Rechargement introuvable")
-    if t["status"] not in ("AWAITING_CONFIRMATION", "CREDITING") or not t.get("provider_tx"):
-        raise HTTPException(status_code=409, detail="Seul un rechargement avec transaction déclarée peut être confirmé.")
+    if t["status"] not in ("PENDING", "AWAITING_CONFIRMATION", "CREDITING"):
+        raise HTTPException(status_code=409, detail="Rechargement déjà traité.")
+    tx = (req.transaction_id or "").strip() or t.get("provider_tx")
+    if not tx or not TX_RE.match(tx):
+        raise HTTPException(status_code=400, detail="Identifiant de transaction Monity World requis.")
+    if tx != t.get("provider_tx"):
+        try:
+            await db.wallet_topups.update_one({"id": tid}, {"$set": {"provider_tx": tx}})
+        except DuplicateKeyError:
+            raise HTTPException(status_code=409, detail="Cette transaction est déjà associée à un autre rechargement.")
+        t["provider_tx"] = tx
     out = await credit(t, user["id"], "ADMIN_CONFIRMED")
     await audit_log(user, "TOPUP_CONFIRM", "wallet_topup", tid, None, f"{t['amount']} {t['currency']} tx={t['provider_tx']}")
     return {"topup": serialize(out)}

@@ -68,14 +68,14 @@ export function AdminTopups() {
   const [rows, setRows] = useState(null);
   const load = useCallback(() => api.get("/admin/wallet-topups").then((r) => setRows(r.data.topups)).catch(() => setRows([])), []);
   useEffect(() => { load(); }, [load]);
-  const act = async (id, what) => {
-    try { await api.post(`/admin/wallet-topups/${id}/${what}`); toast.success("Fait"); load(); } catch (e) { toast.error(apiErr(e)); }
+  const act = async (id, what, tx) => {
+    try { await api.post(`/admin/wallet-topups/${id}/${what}`, what === "confirm" ? { transaction_id: tx || null } : {}); toast.success("Fait"); load(); } catch (e) { toast.error(apiErr(e)); }
   };
   if (!rows) return null;
   if (!rows.length) return <EmptyState title="Aucun rechargement à confirmer" />;
   return (
     <div className="bg-card border border-border rounded-xl overflow-x-auto">
-      <p className="text-xs text-muted-foreground p-3">Vérifiez la transaction dans Monity World avant de confirmer : le crédit n'est appliqué qu'une fois.</p>
+      <p className="text-xs text-muted-foreground p-3">Monity World n'envoie le webhook qu'une fois : en cas de webhook perdu, vérifiez la transaction dans Monity World avant de confirmer : le crédit n'est appliqué qu'une fois.</p>
       <Table>
         <TableHeader><TableRow><TableHead>Réf.</TableHead><TableHead>Montant</TableHead><TableHead>Transaction Monity</TableHead><TableHead /></TableRow></TableHeader>
         <TableBody>
@@ -83,9 +83,9 @@ export function AdminTopups() {
             <TableRow key={t.id}>
               <TableCell className="text-xs">{t.ref}</TableCell>
               <TableCell className="font-mono">{t.amount} {t.currency}</TableCell>
-              <TableCell className="font-mono text-xs">{t.provider_tx}</TableCell>
+              <TableCell className="font-mono text-xs">{t.provider_tx || "— (webhook non reçu)"}</TableCell>
               <TableCell className="text-right space-x-2">
-                <Button size="sm" onClick={() => act(t.id, "confirm")}>Confirmer</Button>
+                <Button size="sm" onClick={() => act(t.id, "confirm", t.provider_tx || window.prompt("Identifiant de transaction Monity World"))}>Confirmer</Button>
                 <Button size="sm" variant="outline" onClick={() => act(t.id, "reject")}>Rejeter</Button>
               </TableCell>
             </TableRow>

@@ -33,9 +33,9 @@ def test_widget_claim_never_credits_and_admin_confirm_credits_once(d):
     r = run(wt.client_result(tid, wt.ClaimReq(status="succeeded", transaction_id="TX-123"), U))
     assert r["topup"]["status"] == "AWAITING_CONFIRMATION" and bal() == 0   # forged/unverified claim: no credit
     admin = {"id": "adm"}
-    run(wt.admin_confirm(tid, admin))
+    run(wt.admin_confirm(tid, wt.AdminConfirmReq(), admin))
     with pytest.raises(HTTPException):
-        run(wt.admin_confirm(tid, admin))
+        run(wt.admin_confirm(tid, wt.AdminConfirmReq(), admin))
     assert bal() == 5000
 
 
@@ -48,7 +48,7 @@ def test_provider_verification_credits_and_failure_closes(d, monkeypatch):
     run(wt.client_result(tid, wt.ClaimReq(status="succeeded", transaction_id="TX-9"), U))   # replay: still one credit
     assert bal() == 10
     t2 = run(wt.create_topup(wt.TopupReq(amount=10), U))["topup"]["id"]
-    assert run(wt.client_result(t2, wt.ClaimReq(status="failed", reason="x"), U))["topup"]["status"] == "FAILED"
+    assert run(wt.client_result(t2, wt.ClaimReq(status="failed", reason="x"), U))["topup"]["status"] == "PENDING"
 
 
 def test_requires_monity_config_and_valid_tx(d):
@@ -82,3 +82,11 @@ def test_signed_webhook_credits_once_and_rejects_bad_signature_or_amount(d, monk
     assert e.value.status_code == 422 and bal() == 0
     assert _hook(good, "SECRET")["status"] == "CREDITED"
     assert _hook(good, "SECRET")["status"] == "CREDITED" and bal() == 2500
+
+
+def test_lost_webhook_recovered_by_admin_with_transaction_id(d):
+    tid = run(wt.create_topup(wt.TopupReq(amount=40), U))["topup"]["id"]
+    with pytest.raises(HTTPException):
+        run(wt.admin_confirm(tid, wt.AdminConfirmReq(), {"id": "adm"}))
+    run(wt.admin_confirm(tid, wt.AdminConfirmReq(transaction_id="TX-LOST1"), {"id": "adm"}))
+    assert bal() == 40
