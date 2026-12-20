@@ -139,8 +139,9 @@ async def process_payment(provider: str, amount: float, currency: str) -> dict:
 
 async def add_wallet_tx(user_id: str, wallet: str, amount: float, currency: str, kind: str,
                         status: str, description: str, shop_id: str = None, order_id: str = None,
-                        actor_id: str = None):
+                        actor_id: str = None, extra: dict = None):
     doc = {
+        **(extra or {}),
         "id": new_id(),
         "user_id": user_id,
         "wallet": wallet,

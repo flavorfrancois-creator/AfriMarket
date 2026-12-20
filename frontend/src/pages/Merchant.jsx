@@ -1,5 +1,5 @@
 import React, { useEffect, useState, createContext, useContext, useCallback } from "react";
-import { Navigate, useNavigate, Link, useSearchParams } from "react-router-dom";
+import { Navigate, useNavigate, useLocation, Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, BarChart, Bar, CartesianGrid,
@@ -28,14 +28,25 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CategoryPicker } from "@/components/CategoryPicker";
+import { MapPicker } from "@/components/MapPicker";
 
 const MerchantCtx = createContext(null);
 export const useMerchant = () => useContext(MerchantCtx);
 
 
+const SOURCING_PATHS = ["/merchant/sourcing", "/merchant/offers", "/merchant/sourcing-search", "/merchant/sourcing-orders"];
+const SOURCING_NAV = [
+  { to: "/merchant/sourcing", label: "Approvisionnement", icon: Store, testid: "sourcing" },
+  { to: "/merchant/offers", label: "Offres fournisseurs", icon: Store, testid: "offers" },
+  { to: "/merchant/sourcing-search", label: "Recherche d'achats", icon: Store, testid: "sourcing-search" },
+  { to: "/merchant/sourcing-orders", label: "Commandes à approvisionner", icon: Store, testid: "sourcing-orders" },
+];
+
 export function MerchantLayout() {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const { pathname } = useLocation();
   const [shop, setShop] = useState(undefined);
   const [shops, setShops] = useState([]);
   const reload = useCallback(() => {
@@ -44,7 +55,17 @@ export function MerchantLayout() {
   useEffect(() => { reload(); }, [reload]);
 
   if (shop === undefined) return <Loading full />;
-  if (!shop || shop.status !== "APPROVED") return <Navigate to="/merchant/onboarding" replace />;
+  if (!shop || shop.status !== "APPROVED") {
+    // A dependent seller sources from other shops: the sourcing pages do not need a shop of their own.
+    if (user?.sales_profile === "DEPENDENT" && SOURCING_PATHS.includes(pathname)) {
+      return (
+        <MerchantCtx.Provider value={{ shop: null, reload }}>
+          <DashboardShell nav={SOURCING_NAV} title="Approvisionnement" subtitle="Espace commerçant" />
+        </MerchantCtx.Provider>
+      );
+    }
+    return <Navigate to="/merchant/onboarding" replace />;
+  }
 
   const changeShop = async (shopId) => {
     try {
@@ -84,6 +105,10 @@ export function MerchantLayout() {
     { to: "/merchant/auto-lives", label: "Mes lives automatiques", icon: Home, testid: "auto-lives" },
     { to: "/merchant/live-destinations", label: "Mes comptes de diffusion", icon: Home, testid: "live-destinations" },
     { to: "/merchant/daily-offers", label: "Offre du jour", icon: Gift, testid: "daily-offers" },
+    { to: "/merchant/sourcing", label: "Approvisionnement", icon: Store, testid: "sourcing" },
+    { to: "/merchant/offers", label: "Offres fournisseurs", icon: Store, testid: "offers" },
+    { to: "/merchant/sourcing-search", label: "Recherche d'achats", icon: Store, testid: "sourcing-search" },
+    { to: "/merchant/sourcing-orders", label: "Commandes à approvisionner", icon: Store, testid: "sourcing-orders" },
     { to: "/merchant/settings", label: t("settings"), icon: Settings, testid: "settings" },
     { to: "/merchant/account", label: "Mon compte", icon: UserCog, testid: "account" },
   ];
@@ -290,14 +315,23 @@ function KycForm({ countries, onDone, disabled }) {
 }
 
 function ShopForm({ countries, onDone, disabled }) {
-  const [f, setF] = useState({ name: "", country: "", city: "", region: "", zone: "", street: "", phone: "", tax_number: "", description: "", logo: "https://images.unsplash.com/photo-1751374858042-b8b9ff8480aa?q=80&w=400" });
+  const [f, setF] = useState({ name: "", country: "", city: "", region: "", zone: "", street: "", phone: "", tax_number: "", description: "", lat: "", lon: "", logo: "https://images.unsplash.com/photo-1751374858042-b8b9ff8480aa?q=80&w=400" });
   const upd = (k, v) => setF({ ...f, [k]: v });
+  const onAddress = (a, source) => setF((x) => {
+    const hit = countries.find((c) => c.name.toLowerCase() === (a.country || "").toLowerCase());
+    const fill = (cur, v) => (source === "search" ? v || cur : cur || v);
+    return { ...x, street: fill(x.street, a.address), zone: fill(x.zone, a.district), city: fill(x.city, a.city), country: hit && (source === "search" || !x.country) ? hit.name : x.country };
+  });
   const submit = async () => {
     if (!f.name.trim() || !f.country || !f.city.trim()) {
       toast.error("Le nom de la boutique, le pays et la ville sont obligatoires.");
       return;
     }
-    try { const { data } = await api.post("/shops", f); toast.success("Boutique créée"); onDone(data.shop); }
+    const lat = f.lat === "" ? null : parseFloat(f.lat), lon = f.lon === "" ? null : parseFloat(f.lon);
+    if ((lat === null) !== (lon === null) || Number.isNaN(lat) || Number.isNaN(lon)) {
+      toast.error("Renseignez la latitude et la longitude, ou laissez les deux vides."); return;
+    }
+    try { const { data } = await api.post("/shops", { ...f, lat, lon }); toast.success("Boutique créée"); onDone(data.shop); }
     catch (e) { toast.error(apiErr(e)); }
   };
   return (
@@ -316,6 +350,9 @@ function ShopForm({ countries, onDone, disabled }) {
         <div><Label>Rue</Label><Input value={f.street} onChange={(e) => upd("street", e.target.value)} className="mt-1" /></div>
         <div><Label>Téléphone</Label><Input value={f.phone} onChange={(e) => upd("phone", e.target.value)} className="mt-1" /></div>
         <div><Label>N° fiscal</Label><Input value={f.tax_number} onChange={(e) => upd("tax_number", e.target.value)} className="mt-1" /></div>
+        <div className="col-span-2"><MapPicker lat={f.lat} lon={f.lon} onChange={({ lat, lon }) => setF((x) => ({ ...x, lat: String(lat), lon: String(lon) }))} onAddress={onAddress} height={240} /></div>
+        <div><Label>Latitude (GPS, facultatif)</Label><Input value={f.lat} onChange={(e) => upd("lat", e.target.value)} className="mt-1" data-testid="shop-lat" /></div>
+        <div><Label>Longitude (GPS, facultatif)</Label><Input value={f.lon} onChange={(e) => upd("lon", e.target.value)} className="mt-1" data-testid="shop-lon" /></div>
       </div>
       <div><Label>Description</Label><Textarea value={f.description} onChange={(e) => upd("description", e.target.value)} className="mt-1" /></div>
       <Button className="rounded-full" onClick={submit} data-testid="create-shop-btn">Créer la boutique</Button>
@@ -372,6 +409,8 @@ const emptyProduct = {
   name: "", short_description: "", description: "", image: "https://images.unsplash.com/photo-1560343090-f0409e92791a?q=80&w=600",
   gallery: [], description_images: [], category: "", subcategory: "", stock: 0, alert_threshold: 5, price_simple: 0, price_partner: 0, price_pro: 0, price_enterprise: 0,
   shipping_fee: 0, weight: 0, dimensions: "", sku: "", variants: [],
+  origin_country: "", origin_city: "", purchase_price: "", available: true, stock_is_approx: false, lead_time_days: "",
+  weight_unit: "kg", length: "", width: "", height: "", dim_unit: "cm",
   promo: { enabled: false, promo_price: 0, promo_qty: 0, promo_sold: 0 },
 };
 
@@ -502,8 +541,24 @@ function ProductForm({ initial, onSaved, shop }) {
   const upd = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const updPromo = (k, v) => setF((x) => ({ ...x, promo: { ...x.promo, [k]: v } }));
   const hasVariants = (f.variants || []).length > 0;
+  const [countries, setCountries] = useState([]);
+  useEffect(() => { api.get("/config/countries").then((r) => setCountries(r.data.countries)).catch(() => {}); }, []);
+  const norm = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  const originCountry = f.origin_country || shop?.country || "";
+  const originCity = f.origin_country ? f.origin_city : (f.origin_city || shop?.city || "");
+  const originType = !originCountry ? null
+    : norm(originCountry) !== norm(shop?.country) ? "INTERNATIONAL"
+      : !norm(originCity) ? null : norm(originCity) === norm(shop?.city) ? "LOCAL" : "EXTERNAL";
+  const ORIGIN_LABEL = { LOCAL: "Local (même ville que la boutique)", EXTERNAL: "Externe (autre ville du pays)", INTERNATIONAL: "International (import)" };
+  const optNum = (v) => (v === "" || v === null || v === undefined ? null : Number(v));
   const save = async () => {
-    const payload = { ...f, stock: Number(f.stock), alert_threshold: Number(f.alert_threshold),
+    if (f.origin_country && norm(f.origin_country) === norm(shop?.country) && !norm(f.origin_city)) {
+      toast.error("Indiquez la ville d'origine du produit."); return;
+    }
+    const payload = { ...f,
+      origin_country: f.origin_country || null, origin_city: f.origin_city || null,
+      purchase_price: optNum(f.purchase_price), lead_time_days: optNum(f.lead_time_days),
+      length: optNum(f.length), width: optNum(f.width), height: optNum(f.height), stock: Number(f.stock), alert_threshold: Number(f.alert_threshold),
       price_simple: Number(f.price_simple), price_partner: Number(f.price_partner), price_pro: Number(f.price_pro),
       price_enterprise: Number(f.price_enterprise), shipping_fee: Number(f.shipping_fee), weight: Number(f.weight),
       gallery: f.gallery || [], description_images: f.description_images || [], variants: (f.variants || []).map((v) => ({ ...v, id: v.id && v.id.startsWith("new-") ? undefined : v.id })),
@@ -534,6 +589,45 @@ function ProductForm({ initial, onSaved, shop }) {
         </div>
       </div>
       <VariantsEditor variants={f.variants} onChange={(v) => upd("variants", v)} currency={shop?.currency} />
+      <div className="bg-accent/40 rounded-lg p-3 space-y-3" data-testid="provenance-section">
+        <div className="text-xs font-semibold">Provenance et approvisionnement</div>
+        <div className="grid grid-cols-2 gap-3">
+          <div><Label className="text-xs">Pays d'origine</Label>
+            <Select value={originCountry} onValueChange={(v) => setF((x) => ({ ...x, origin_country: v, origin_city: v === originCountry ? x.origin_city : "" }))}>
+              <SelectTrigger className="mt-1" data-testid="prod-origin-country"><SelectValue placeholder="Pays" /></SelectTrigger>
+              <SelectContent className="max-h-60">{countries.map((c) => <SelectItem key={c.name} value={c.name}>{c.name}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div><Label className="text-xs">Ville d'origine</Label><Input className="mt-1" value={originCity} onChange={(e) => setF((x) => ({ ...x, origin_country: x.origin_country || originCountry, origin_city: e.target.value }))} data-testid="prod-origin-city" /></div>
+        </div>
+        <div className="text-xs" data-testid="prod-origin-type">Type : <b>{originType ? ORIGIN_LABEL[originType] : "à préciser"}</b> <span className="text-muted-foreground">(calculé selon la ville et le pays de la boutique)</span></div>
+        <div className="grid grid-cols-2 gap-3">
+          <div><Label className="text-xs">Prix d'achat ({shop?.currency}) — privé</Label><Input type="number" className="mt-1" value={f.purchase_price ?? ""} onChange={(e) => upd("purchase_price", e.target.value)} /></div>
+          <div><Label className="text-xs">Délai d'approvisionnement (jours)</Label><Input type="number" className="mt-1" value={f.lead_time_days ?? ""} onChange={(e) => upd("lead_time_days", e.target.value)} /></div>
+        </div>
+        <div className="flex items-center justify-between text-xs"><span>Disponible à la vente</span><Switch checked={f.available !== false} onCheckedChange={(v) => upd("available", v)} data-testid="prod-available" /></div>
+        <div className="flex items-center justify-between text-xs"><span>Quantité approximative</span><Switch checked={!!f.stock_is_approx} onCheckedChange={(v) => upd("stock_is_approx", v)} /></div>
+        <div className="grid grid-cols-2 gap-3">
+          <div><Label className="text-xs">Poids (facultatif)</Label><Input type="number" className="mt-1" value={f.weight ?? ""} onChange={(e) => upd("weight", e.target.value)} /></div>
+          <div><Label className="text-xs">Unité de poids</Label>
+            <Select value={f.weight_unit || "kg"} onValueChange={(v) => upd("weight_unit", v)}>
+              <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+              <SelectContent>{["kg", "g", "lb"].map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="grid grid-cols-4 gap-3">
+          <div><Label className="text-xs">Long.</Label><Input type="number" className="mt-1" value={f.length ?? ""} onChange={(e) => upd("length", e.target.value)} /></div>
+          <div><Label className="text-xs">Larg.</Label><Input type="number" className="mt-1" value={f.width ?? ""} onChange={(e) => upd("width", e.target.value)} /></div>
+          <div><Label className="text-xs">Haut.</Label><Input type="number" className="mt-1" value={f.height ?? ""} onChange={(e) => upd("height", e.target.value)} /></div>
+          <div><Label className="text-xs">Unité</Label>
+            <Select value={f.dim_unit || "cm"} onValueChange={(v) => upd("dim_unit", v)}>
+              <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+              <SelectContent>{["cm", "mm", "m", "in"].map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </div>
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <div><Label>Frais de livraison</Label><Input type="number" value={f.shipping_fee} onChange={(e) => upd("shipping_fee", e.target.value)} className="mt-1" /></div>
         <div><Label>Seuil d'alerte</Label><Input type="number" value={f.alert_threshold} onChange={(e) => upd("alert_threshold", e.target.value)} className="mt-1" /></div>

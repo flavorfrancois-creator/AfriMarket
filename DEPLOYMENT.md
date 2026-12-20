@@ -66,6 +66,9 @@ EMERGENT_LLM_KEY="<clé Emergent>"                      # requis pour l'upload d
 
 Pour les déploiements Docker/Coolify, configurez également `EMAIL_ENCRYPTION_KEY` avec une clé Fernet persistante (générez-en une avec `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Ne la faites pas tourner après avoir enregistré des identifiants de fournisseurs de messagerie ou de paiement chiffrés. `FX_API_URL` utilise par défaut `https://open.er-api.com/v6/latest/USD`; `WEBHOOK_CRON_SECRET` doit être configuré lorsque les tâches cron authentifiées sont activées.
 
+**Approvisionnement multi-boutiques (cartes, itinéraires, finances)** : voir `docs/SOURCING.md`. Variables optionnelles du backend : `NOMINATIM_URL`, `OSRM_URL`, `GEO_USER_AGENT` (mettre un contact réel), `FX_SYNC_INTERVAL_S` (synchronisation automatique des taux, 3600 s), `RECONCILE_INTERVAL_S` (contrôle financier périodique, 3600 s par défaut) ; côté frontend, `REACT_APP_TILE_URL` (serveur de tuiles auto-hébergé). Les serveurs publics OpenStreetMap sont limités en débit : auto-hébergez-les en production.
+Avant la mise en service, l'administrateur doit créer pour chaque pays une configuration tarifaire active et les taux de change nécessaires (`/admin/pricing`), puis attribuer le profil `DEPENDENT` aux commerçants concernés. Sans cela, les frais ne sont pas calculés.
+
 Lancer :
 ```bash
 uvicorn server:app --host 0.0.0.0 --port 8001

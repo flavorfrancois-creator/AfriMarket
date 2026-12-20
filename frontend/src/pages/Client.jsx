@@ -1,8 +1,9 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useCallback, useEffect, useState, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import JsBarcode from "jsbarcode";
 import api, { apiErr, downloadFile } from "@/lib/api";
+import { TopupPanel } from "@/components/WalletTopup";
 import { PayApiPicker } from "@/components/PayApiPicker";
 import { money } from "@/lib/currency";
 import { useI18n } from "@/lib/i18n";
@@ -12,6 +13,7 @@ import { DashboardShell } from "@/components/DashboardShell";
 import { PageHeader, StatCard, EmptyState, Loading } from "@/components/common";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TrackingButton } from "@/components/OrderTracking";
+import { PriceApprovals, SourcingOrdersPanel } from "@/components/SourcingClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -113,6 +115,8 @@ export function ClientOrders() {
   return (
     <div>
       <PageHeader title="Mes commandes" />
+      <PriceApprovals />
+      <SourcingOrdersPanel />
       {orders.length === 0 ? <EmptyState title="Aucune commande" /> : (
         <div className="space-y-3">
           {orders.map((o) => (
@@ -350,11 +354,13 @@ const WALLET_LABEL = {
 export function ClientWallet() {
   const { user } = useAuth();
   const [data, setData] = useState(null);
-  useEffect(() => { api.get("/wallet").then((r) => setData(r.data)).catch(() => {}); }, []);
+  const reload = useCallback(() => api.get("/wallet").then((r) => setData(r.data)).catch(() => {}), []);
+  useEffect(() => { reload(); }, [reload]);
   if (!data) return <Loading />;
   return (
     <div>
       <PageHeader title="Mon portefeuille" subtitle="Ledger financier — soldes virtuels" />
+      <TopupPanel currency={user?.currency} onDone={reload} />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
         <div className="bg-primary text-primary-foreground rounded-xl p-6">
           <div className="text-sm opacity-90">Solde disponible au retrait</div>

@@ -41,6 +41,17 @@ import logistics
 import payapis
 import accounts
 import categories
+import geo_rules
+import sourcing_points
+import sourcing_offers
+import pricing_admin
+import fx_sync
+import sourcing_search
+import sourcing_orders
+import sourcing_cancellation
+import sourcing_admin
+import wallet_topup
+import geo
 import sms_relay
 from supplier_import import normalize_image_url, _root_for_host, SupplierPageError, fetch_supplier_page, validate_supplier_url, download_image, _sniff_image
 
@@ -238,6 +249,8 @@ class ShopReq(BaseModel):
     description: Optional[str] = ""
     return_policy: Optional[str] = ""
     sale_conditions: Optional[str] = ""
+    lat: Optional[float] = None
+    lon: Optional[float] = None
 
 
 class ShopStorefrontImagesReq(BaseModel):
@@ -282,6 +295,18 @@ class ProductReq(BaseModel):
     shipping_fee: float = 0
     promo: dict = {}
     variants: List[dict] = []
+    # Provenance, logistics and sourcing data (origin type is always derived server-side).
+    origin_country: Optional[str] = None
+    origin_city: Optional[str] = None
+    purchase_price: Optional[float] = None
+    available: bool = True
+    stock_is_approx: bool = False
+    lead_time_days: Optional[int] = None
+    weight_unit: Optional[str] = "kg"
+    length: Optional[float] = None
+    width: Optional[float] = None
+    height: Optional[float] = None
+    dim_unit: Optional[str] = "cm"
 
 
 class SupplierImportReq(BaseModel):
@@ -443,6 +468,7 @@ def _user_public(user: dict) -> dict:
         "phone": user.get("phone", ""),
         "role": user.get("role"),
         "profiles": profiles,
+        "sales_profile": user.get("sales_profile"),
         "country": user.get("country", ""),
         "currency": user.get("currency") or (currency_for_country(user["country"])["code"] if user.get("country") else ""),
         "phone_verified": user.get("phone_verified", False),
@@ -1265,6 +1291,19 @@ def _mb(bytes_: int) -> float:
     return round(bytes_ / (1024 * 1024), 3)
 
 
+def _shop_geo_data(req: ShopReq) -> dict:
+    """Shop payload; GPS is validated when given and left untouched (not nulled) when omitted."""
+    data = req.model_dump()
+    if data.get("lat") is None and data.get("lon") is None:
+        data.pop("lat"), data.pop("lon")
+    else:
+        try:
+            data["lat"], data["lon"] = geo_rules.validate_coords(data.get("lat"), data.get("lon"))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    return data
+
+
 @api.post("/shops")
 async def create_shop(req: ShopReq, user: dict = Depends(require_roles("MERCHANT"))):
     if not req.name.strip() or not req.country.strip() or not req.city.strip():
@@ -1277,7 +1316,7 @@ async def create_shop(req: ShopReq, user: dict = Depends(require_roles("MERCHANT
         "id": new_id(),
         "owner_id": user["id"],
         "owner_name": user["name"],
-        **req.model_dump(),
+        **_shop_geo_data(req),
         "currency": cur["code"],
         "currency_symbol": cur["symbol"],
         "status": "DRAFT",
@@ -1290,6 +1329,9 @@ async def create_shop(req: ShopReq, user: dict = Depends(require_roles("MERCHANT
         "is_demo": False,
     }
     await db.shops.insert_one(doc)
+    sp = await sourcing_points.sync_shop_sale_point(doc, user)
+    if sp:
+        doc["sale_point_id"] = sp["id"]
     await db.users.update_one({"_id": ObjectId(user["id"])}, {"$set": {"active_shop_id": doc["id"]}})
     await audit_log(user, "CREATE_SHOP", "shop", doc["id"], None, doc["name"])
     return {"shop": serialize(doc)}
@@ -1340,7 +1382,9 @@ async def update_shop(shop_id: str, req: ShopReq, user: dict = Depends(require_r
     shop = await _shop_or_404(shop_id)
     if shop["owner_id"] != user["id"]:
         raise HTTPException(status_code=403, detail="Accès refusé")
-    await db.shops.update_one({"id": shop_id}, {"$set": req.model_dump()})
+    data = _shop_geo_data(req)
+    await db.shops.update_one({"id": shop_id}, {"$set": data})
+    await sourcing_points.sync_shop_sale_point({**shop, **data}, user)
     return {"message": "Boutique mise à jour"}
 
 
@@ -1463,6 +1507,13 @@ def _normalize_variants(variants):
     return out
 
 
+def _provenance_fields(data: dict, shop: dict) -> dict:
+    try:
+        return geo_rules.build_provenance(data, shop)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @api.post("/products")
 async def create_product(req: ProductReq, user: dict = Depends(require_roles("MERCHANT"))):
     shop = await _my_shop(user)
@@ -1484,6 +1535,7 @@ async def create_product(req: ProductReq, user: dict = Depends(require_roles("ME
         if used + new_bytes > storage_quota_mb * 1024 * 1024:
             raise HTTPException(status_code=403, detail=f"Quota de stockage atteint ({storage_quota_mb} Mo). Réduisez le poids des images ou contactez l'administrateur.")
     data = req.model_dump()
+    data.update(_provenance_fields(data, shop))
     data["sku"] = data.get("sku") or gen_sku()
     data["variants"] = _normalize_variants(data.get("variants"))
     if data["variants"]:
@@ -1540,6 +1592,7 @@ async def update_product(product_id: str, req: ProductReq, user: dict = Depends(
         if used_excl + new_bytes > storage_quota_mb * 1024 * 1024:
             raise HTTPException(status_code=403, detail=f"Quota de stockage atteint ({storage_quota_mb} Mo). Réduisez le poids des images.")
     upd = req.model_dump()
+    upd.update(_provenance_fields(upd, shop))
     upd["variants"] = _normalize_variants(upd.get("variants"))
     if upd["variants"]:
         upd["stock"] = sum(v["stock"] for v in upd["variants"])
@@ -1664,7 +1717,7 @@ def _public_product(product: dict, ctype: str) -> dict:
     # The approved document remains the only customer-visible version.
     for k in ("pending_update", "pending_update_at", "pending_update_reason"):
         p.pop(k, None)
-    for k in ("price_partner", "price_pro", "price_enterprise"):
+    for k in ("price_partner", "price_pro", "price_enterprise", "purchase_price"):
         p.pop(k, None)
     offer = product.get("daily_offer") or {}
     p.pop("daily_offer", None)
@@ -1714,7 +1767,7 @@ async def list_products(request: Request, q: Optional[str] = None, category: Opt
                         shop_id: Optional[str] = None, promo: Optional[bool] = None,
                         min_price: Optional[float] = None, max_price: Optional[float] = None,
                         for_client: bool = False):
-    query = {"status": "ACTIVE", "moderation_status": "APPROVED"}
+    query = {"status": "ACTIVE", "moderation_status": "APPROVED", "available": {"$ne": False}}
     if q:
         query["$or"] = [{"name": {"$regex": q, "$options": "i"}},
                         {"description": {"$regex": q, "$options": "i"}},
@@ -2882,7 +2935,8 @@ async def checkout_quote(req: CheckoutReq, user: dict = Depends(get_current_user
     is_private = bool(req.private_client and (req.private_client.get("name") or "").strip())
     by_shop = {}
     for it in req.items:
-        product = await db.products.find_one({"id": it.product_id, "status": "ACTIVE", "moderation_status": "APPROVED"})
+        product = await db.products.find_one({"id": it.product_id, "status": "ACTIVE", "moderation_status": "APPROVED",
+                                              "available": {"$ne": False}})
         if not product or it.qty < 1:
             raise HTTPException(status_code=400, detail="Article indisponible")
         by_shop.setdefault(product["shop_id"], []).append((product, it.qty, it.variant_id))
@@ -2943,7 +2997,8 @@ async def checkout(req: CheckoutReq, user: dict = Depends(get_current_user)):
 
     shops_items = {}
     for it in req.items:
-        product = await db.products.find_one({"id": it.product_id, "status": "ACTIVE", "moderation_status": "APPROVED"})
+        product = await db.products.find_one({"id": it.product_id, "status": "ACTIVE", "moderation_status": "APPROVED",
+                                              "available": {"$ne": False}})
         if not product:
             raise HTTPException(status_code=400, detail="Article indisponible")
         if it.qty < 1:
@@ -5551,6 +5606,16 @@ app.include_router(messaging.router)
 app.include_router(payapis.router)
 app.include_router(accounts.router)
 app.include_router(categories.router)
+app.include_router(sourcing_points.router)
+app.include_router(sourcing_offers.router)
+app.include_router(pricing_admin.router)
+app.include_router(fx_sync.router)
+app.include_router(sourcing_search.router)
+app.include_router(sourcing_orders.router)
+app.include_router(sourcing_cancellation.router)
+app.include_router(sourcing_admin.router)
+app.include_router(wallet_topup.router)
+app.include_router(geo.router)
 app.include_router(sms_relay.router)
 import live
 import live_cast
@@ -5571,6 +5636,16 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def startup():
+    await sourcing_points.setup_sourcing()
+    await sourcing_offers.setup_offers()
+    await pricing_admin.setup_pricing()
+    await sourcing_search.setup_sourcing_search()
+    await sourcing_orders.setup_sourcing_orders()
+    await sourcing_admin.setup_sourcing_admin()
+    await wallet_topup.setup_topups()
+    asyncio.create_task(fx_sync.fx_sync_loop(int(os.environ.get("FX_SYNC_INTERVAL_S", "3600"))))
+    asyncio.create_task(sourcing_admin.reconcile_loop(int(os.environ.get("RECONCILE_INTERVAL_S", "3600"))))
+    await geo.setup_geo()
     await live.setup_live()
     await live_cast.setup_cast()
     await live_auto.setup_auto()

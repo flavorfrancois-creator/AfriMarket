@@ -75,6 +75,8 @@ export function AdminLayout() {
     { to: "/admin/settings-global", label: "Paramétrage global", icon: FileText, testid: "settings-global", show: can("settings") },
     { to: "/admin/carriers", label: "Transporteurs", icon: Truck, testid: "carriers", show: can("settings") },
     { to: "/admin/logistics", label: "Réseau logistique", icon: MapPin, testid: "logistics", show: can("settings") },
+    { to: "/admin/pricing", label: "Tarification & zones", icon: Banknote, testid: "pricing", show: can("settings") || can("finance") },
+    { to: "/admin/sourcing", label: "Approvisionnement", icon: Banknote, testid: "sourcing", show: can("orders") },
     { to: "/admin/audit", label: t("audit_log"), icon: FileText, testid: "audit", show: can("audit") },
     { to: "/admin/account", label: "Mon compte", icon: UserIcon, testid: "account", show: true },
   ];
