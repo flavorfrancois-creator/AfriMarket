@@ -27,12 +27,18 @@ import {
   MerchantCustomers, MerchantStock, MerchantStats, MerchantPromotions, MerchantLoyalty,
   MerchantOpportunities, MerchantSettings, MerchantDailyOffers,
 } from "@/pages/Merchant";
+import { MerchantSourcing } from "@/pages/MerchantSourcing";
+import { MerchantOffers } from "@/pages/MerchantOffers";
+import { MerchantSourcingSearch } from "@/pages/MerchantSourcingSearch";
+import { MerchantSourcingOrders } from "@/pages/MerchantSourcingOrders";
 import {
   AdminLayout, AdminOverview, AdminShops, AdminMyShopRequest, AdminUsers, AdminWithdrawals, AdminOrders,
   AdminAudit, AdminCountries, AdminStaff, AdminSecurity, AdminApprovals, AdminLoginJournal,
   AdminProducts, AdminReports, AdminReviews, AdminPayouts, AdminCarriers, AdminReporting, AdminStatistics, AdminGlobalSettings, AdminEarnings,
 } from "@/pages/Admin";
 import { AdminLogistics } from "@/components/AdminLogistics";
+import { AdminPricing } from "@/components/AdminPricing";
+import { AdminSourcing } from "@/components/AdminSourcing";
 import { CountryDisabledBanner } from "@/components/PayApiPicker";
 import { AccountSettings } from "@/components/AccountSettings";
 import { AdminCategories } from "@/components/AdminCategories";
@@ -118,6 +124,10 @@ function App() {
                   <Route path="loyalty" element={<MerchantLoyalty />} />
                   <Route path="promotions" element={<MerchantPromotions />} />
                   <Route path="daily-offers" element={<MerchantDailyOffers />} />
+                  <Route path="sourcing" element={<MerchantSourcing />} />
+                  <Route path="offers" element={<MerchantOffers />} />
+                  <Route path="sourcing-search" element={<MerchantSourcingSearch />} />
+                  <Route path="sourcing-orders" element={<MerchantSourcingOrders />} />
                   <Route path="settings" element={<MerchantSettings />} />
                   <Route path="account" element={<AccountSettings />} />
                 </Route>
@@ -150,6 +160,8 @@ function App() {
                   <Route path="settings-global" element={<AdminGlobalSettings />} />
                   <Route path="carriers" element={<AdminCarriers />} />
                   <Route path="logistics" element={<AdminLogistics />} />
+                  <Route path="pricing" element={<AdminPricing />} />
+                  <Route path="sourcing" element={<AdminSourcing />} />
                   <Route path="audit" element={<AdminAudit />} />
                   <Route path="categories" element={<AdminCategories />} />
                   <Route path="account-deletions" element={<AdminAccountDeletions />} />

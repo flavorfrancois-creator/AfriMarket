@@ -12,6 +12,7 @@ import { DashboardShell } from "@/components/DashboardShell";
 import { PageHeader, StatCard, EmptyState, Loading } from "@/components/common";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TrackingButton } from "@/components/OrderTracking";
+import { PriceApprovals, SourcingOrdersPanel } from "@/components/SourcingClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -113,6 +114,8 @@ export function ClientOrders() {
   return (
     <div>
       <PageHeader title="Mes commandes" />
+      <PriceApprovals />
+      <SourcingOrdersPanel />
       {orders.length === 0 ? <EmptyState title="Aucune commande" /> : (
         <div className="space-y-3">
           {orders.map((o) => (
