@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 const ORDER_LABELS = {
   ACCEPTED: "Acceptée", SOURCING_PLANNED: "Plan établi", SOURCING_IN_PROGRESS: "Approvisionnement en cours",
   AWAITING_CLIENT_APPROVAL: "En attente d'approbation du client", AWAITING_EXTRA_PAYMENT: "En attente de paiement complémentaire",
-  SOURCED: "Approvisionnement terminé", CANCELLED: "Annulée",
+  SOURCED: "Approvisionnement terminé", IN_DELIVERY: "En livraison", DELIVERED: "Livrée", CANCELLED: "Annulée",
 };
 const ITEM_LABELS = {
   TO_SOURCE: "À acheter", PENDING_PRICE_APPROVAL: "Prix en attente du client", AWAITING_FUNDS: "Fonds insuffisants",
@@ -18,6 +18,7 @@ const EVENT_LABELS = {
   ACCEPTED: "Commande acceptée", PURCHASED: "Article acheté", UNAVAILABLE: "Article indisponible", PRICE_INCREASE_PROPOSED: "Hausse de prix proposée",
   PRICE_DECREASE: "Baisse de prix remboursée", PRICE_ACCEPTED: "Prix accepté", AWAITING_FUNDS: "Fonds insuffisants",
   ITEM_CANCELLED: "Article annulé", SALE_POINT_CHANGED: "Changement de boutique",
+  DELIVERY_STARTED: "Livraison démarrée", DELIVERED: "Commande livrée",
 };
 const fmt = (v, cur) => `${Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${cur}`;
 
@@ -81,6 +82,10 @@ export function MerchantSourcingOrders() {
   useEffect(() => { if (sel) loadDetail(sel); }, [sel, loadDetail]);
 
   const refresh = () => { loadList(); if (sel) loadDetail(sel); };
+  const delivery = async (path, ok) => {
+    try { await api.post(`/sourcing-orders/${sel}/${path}`); toast.success(ok); refresh(); }
+    catch (e) { toast.error(apiErr(e)); }
+  };
   const create = async () => {
     try {
       const { data } = await api.post("/sourcing-orders", { order_id: orderId.trim() });
@@ -109,6 +114,12 @@ export function MerchantSourcingOrders() {
           {!so ? <EmptyState title="Sélectionnez une commande" /> : (
             <div className="space-y-3">
               <div className="font-semibold">Commande {so.order_ref} — {ORDER_LABELS[so.status] || so.status}</div>
+              {so.status === "SOURCED" && (
+                <Button onClick={() => window.confirm("Démarrer la livraison ? La commande ne pourra plus être annulée.") && delivery("start-delivery", "Livraison démarrée")} data-testid="start-delivery">Démarrer la livraison</Button>
+              )}
+              {so.status === "IN_DELIVERY" && (
+                <Button onClick={() => window.confirm("Confirmer que la commande a été remise au client ?") && delivery("complete-delivery", "Commande livrée")} data-testid="complete-delivery">Marquer comme livrée</Button>
+              )}
               <ul className="space-y-2">{so.items.map((i) => <ItemRow key={i.id} so={so} item={i} salePoints={salePoints} refresh={refresh} />)}</ul>
               <div>
                 <div className="text-sm font-semibold mb-1">Historique</div>

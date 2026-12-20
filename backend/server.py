@@ -5638,6 +5638,7 @@ async def startup():
     await sourcing_search.setup_sourcing_search()
     await sourcing_orders.setup_sourcing_orders()
     await sourcing_admin.setup_sourcing_admin()
+    asyncio.create_task(sourcing_admin.reconcile_loop(int(os.environ.get("RECONCILE_INTERVAL_S", "3600"))))
     await geo.setup_geo()
     await live.setup_live()
     await live_cast.setup_cast()

@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 const STATUS = {
   ACCEPTED: "Acceptées", SOURCING_PLANNED: "Plan établi", SOURCING_IN_PROGRESS: "En approvisionnement",
   AWAITING_CLIENT_APPROVAL: "En attente d'approbation client", AWAITING_EXTRA_PAYMENT: "En attente de paiement complémentaire",
-  SOURCED: "Approvisionnées", CANCELLED: "Annulées",
+  SOURCED: "Approvisionnées", IN_DELIVERY: "En livraison", DELIVERED: "Livrées", CANCELLED: "Annulées",
 };
 const CANCEL = { CANCELLATION_PENDING: "Annulation en attente", REFUND_PENDING: "Remboursement en attente", REFUNDED: "Remboursée" };
 const KIND = { REFUND_PROBLEM: "Remboursement", FINANCIAL_ANOMALY: "Anomalie financière", DISPUTE: "Litige", SOURCING_PROBLEM: "Approvisionnement" };

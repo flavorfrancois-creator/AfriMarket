@@ -34,20 +34,20 @@ python -m pytest test_geo.py test_sourcing_d*.py test_pricing_d4.py -q -p no:cac
 ```
 Importer `server` demande : `MONGO_URL`, `DB_NAME`, `JWT_SECRET`, `EMAIL_ENCRYPTION_KEY` (clé Fernet) et `PYTHONPATH=.`.
 
+## Mis à jour depuis (préparation au déploiement)
+- Build frontend validé (`yarn build`) ; `yarn.lock` cohérent avec le registre. Parcours complet testé sur une vraie MongoDB 7 (HTTP réel).
+- Commerçant dépendant sans boutique : accès aux 4 pages d'approvisionnement.
+- Livraison des commandes d'approvisionnement (`start-delivery`, `complete-delivery`) avec notifications ; annulation bloquée ensuite.
+- Verrou financier à bail dans MongoDB (multi-processus) ; effet portefeuille unique par écriture (`ledger_id`).
+- Contrôle financier planifié (`RECONCILE_INTERVAL_S`) ; stock restitué à l'annulation ; configuration de déploiement et `DEPLOYMENT.md` mis à jour.
+
 ## À finaliser (par ordre de priorité)
-1. **Frontend** : lancer `yarn install` (le `yarn.lock` a été édité à la main pour leaflet 1.9.4 et react-leaflet 5.0.0) puis un build complet. Corriger les erreurs. Seule une vérification de syntaxe esbuild a été faite.
-2. **Sécurité** : lancer secret scanning, revue de code et CodeQL sur la PR #1. Vérifier les vulnérabilités de leaflet et react-leaflet.
-3. **Commerçant dépendant sans boutique** : `MerchantLayout` redirige hors de `/merchant/*` les marchands sans boutique approuvée. Autoriser l'accès aux pages d'approvisionnement.
-4. **Notifications manquantes** : début et fin de livraison pour les commandes d'approvisionnement, et « modification de commande ».
-5. **Portefeuille client** : ajouter un écran de recharge, lié à la notification de fonds insuffisants (`FUNDS_REQUIRED`).
-6. **Concurrence** : le contrôle de solde du grand livre utilise un verrou par processus (`ledger.user_lock`). Le rendre sûr en multi-processus.
-7. **Limites fonctionnelles** :
-   - une offre doit couvrir toute la quantité d'un article ;
-   - la recherche n'utilise que les offres confirmées du commerçant ;
-   - le stock n'est pas restauré après une annulation ;
-   - les zones à risque ne se créent qu'en cercle dans l'interface ;
-   - le contrôle financier (`POST /admin/sourcing/reconcile`) est manuel : le planifier.
-8. **Production** : héberger Nominatim et OSRM soi-même (les serveurs publics sont limités en débit). Variables : `NOMINATIM_URL`, `OSRM_URL`, `GEO_USER_AGENT`.
+1. **Recharge du portefeuille** : aucune passerelle de paiement réelle n'existe dans l'application (paiements simulés). Brancher le fournisseur choisi (Monity / Stripe / mobile money) sur un endpoint de recharge qui passe par `ledger.post`. Ne jamais créditer sans paiement confirmé et idempotent.
+2. **Sécurité** : lancer secret scanning, revue de code et CodeQL sur la PR #1 ; vérifier les vulnérabilités de leaflet 1.9.4 et react-leaflet 5.0.0.
+3. **Build Docker** : `@emergentbase/overlay` et `@emergentbase/visual-edits` sont téléchargés depuis `assets.emergent.sh` ; vérifier que le build Docker du frontend y accède.
+4. **Services cartographiques** : héberger Nominatim, OSRM et les tuiles (`NOMINATIM_URL`, `OSRM_URL`, `REACT_APP_TILE_URL`), et renseigner `GEO_USER_AGENT` avec un contact réel.
+5. **Configuration admin avant mise en service** : une configuration tarifaire active par pays et les taux de change (`/admin/pricing`), sinon les frais ne sont pas calculés.
+6. **Limites fonctionnelles** : une offre doit couvrir toute la quantité d'un article ; la recherche n'utilise que les offres confirmées du commerçant ; les zones à risque ne se créent qu'en cercle dans l'interface.
 
 ## Méthode
 Procède par étapes. Après chaque étape : exécute les tests, vérifie les permissions et les interactions avec l'existant, corrige avant de continuer. Mets à jour `docs/SOURCING.md` pour tout changement d'API, de règle ou de paramètre. Une fois terminé, mets à jour la PR #1.

@@ -37,7 +37,10 @@ Le portefeuille reste `wallet_transactions` ; chaque écriture du grand livre y 
   `POST /admin/risk-reports/{id}/review`. Signalement : `POST /risk-reports`. Devis : `POST /pricing/quote`.
 - Recherche : `POST /sourcing/search`, `POST/GET /sourcing/plans`, `GET /sourcing/plans/{id}`.
 - Espace commercial dépendant : `POST/GET /sourcing-orders`, `GET /sourcing-orders/{id}`, actions
-  `/sourcing-orders/{so}/items/{item}/{report-price|purchase|unavailable|transfer|cancel}`.
+  `/sourcing-orders/{so}/items/{item}/{report-price|purchase|unavailable|transfer|cancel}`,
+  puis `POST /sourcing-orders/{so}/start-delivery` (tous les articles actifs achetés) et `POST /sourcing-orders/{so}/complete-delivery`.
+  Le démarrage de la livraison passe la commande d'origine en `EXPEDIEE` et bloque l'annulation ; la livraison la passe en `LIVREE`.
+  Le client est notifié (`DELIVERY_STARTED`, `DELIVERED`, `ORDER_MODIFIED` lors d'un changement de boutique).
 - Client : `GET /sourcing-orders-mine`, `POST /price-changes/{id}/respond`, `GET /ledger/mine`,
   `GET /sourcing-orders-mine/{id}/cancellation-preview`, `POST /sourcing-orders-mine/{id}/cancel`.
 - Litige : `POST /sourcing-orders/{id}/dispute` (client ou commercial concerné).
@@ -83,7 +86,13 @@ Le portefeuille reste `wallet_transactions` ; chaque écriture du grand livre y 
   et/ou un index unique (`DuplicateKeyError`).
 - Chaque écriture du grand livre a une clé d'idempotence ; une reprise après crash répare l'effet portefeuille manquant.
 - Les anciennes écritures ne sont jamais modifiées. Contrôle : `POST /admin/sourcing/reconcile`.
-- Limite connue : le contrôle de solde utilise un verrou par processus ; à renforcer en multi-processus.
+- Le contrôle de solde et le débit sont protégés par un verrou à bail stocké dans MongoDB (`user_locks`, expire après 30 s),
+  valable avec plusieurs processus. L'effet portefeuille porte `ledger_id` (index unique partiel) dès son insertion.
+- Contrôle financier : lancé toutes les `RECONCILE_INTERVAL_S` secondes (3600 par défaut) et à la demande ; les opérations de moins de
+  5 minutes sont ignorées (elles peuvent être en cours).
+- Stock : le stock catalogue d'une ligne annulée (article ou commande complète) est restitué une seule fois (`stock_restored`).
+- Recharge du portefeuille : l'application n'a pas de passerelle de paiement réelle ; aucun crédit libre n'est possible. À brancher
+  sur le fournisseur de paiement choisi.
 
 ## Alertes
 

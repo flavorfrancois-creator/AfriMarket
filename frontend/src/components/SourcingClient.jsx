@@ -102,7 +102,7 @@ export function SourcingOrdersPanel() {
             <span className="text-xs">{o.cancellation ? CANCEL_STATES[o.cancellation.status] : o.status}</span>
           </div>
           <ul className="text-xs mt-1">{o.items.map((i) => <li key={i.id}>{i.qty} × {i.name} — {i.status}</li>)}</ul>
-          {!o.cancellation && o.status !== "CANCELLED" && <div className="mt-2"><CancelPanel so={o} onDone={load} /></div>}
+          {!o.cancellation && !["CANCELLED", "IN_DELIVERY", "DELIVERED"].includes(o.status) && <div className="mt-2"><CancelPanel so={o} onDone={load} /></div>}
         </div>
       ))}
     </div>

@@ -1,4 +1,7 @@
 """Admin back-office for sourcing orders, refunds, alerts and financial reconciliation (D8)."""
+import asyncio
+import logging
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -97,21 +100,41 @@ async def resolve_alert(alert_id: str, req: ResolveReq, user: dict = Depends(req
     return {"status": "RESOLVED"}
 
 
-@router.post("/admin/sourcing/reconcile")
-async def reconcile(user: dict = Depends(require_module("orders"))):
+GRACE_S = 300  # operations younger than this may still be in flight
+
+
+async def run_reconcile(grace_s: Optional[int] = None) -> list:
     """Detects ledger entries whose wallet effect is missing and stuck refunds. Raises one alert per problem."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=GRACE_S if grace_s is None else grace_s)).isoformat()
     found = []
-    async for e in db.ledger_entries.find({}):
+    async for e in db.ledger_entries.find({"created_at": {"$lt": cutoff}}):
         has_tx = await db.wallet_transactions.find_one({"ledger_id": e["id"]})
         if not has_tx or not e.get("wallet_applied"):
             msg = f"Écriture {e['kind']} de {e['amount']} {e['currency']} sans effet complet sur le portefeuille."
             found.append({"ledger_id": e["id"], "message": msg})
             await admin_alerts.raise_alert("FINANCIAL_ANOMALY", msg, order_id=e.get("order_id"), dedupe=f"ledger:{e['id']}")
-    async for so in db.sourcing_orders.find({"cancellation.status": {"$in": ["CANCELLATION_PENDING", "REFUND_PENDING"]}}):
+    async for so in db.sourcing_orders.find({"cancellation.status": {"$in": ["CANCELLATION_PENDING", "REFUND_PENDING"]},
+                                             "cancellation.requested_at": {"$lt": cutoff}}):
         msg = f"Remboursement de la commande {so['order_ref']} bloqué ({so['cancellation']['status']})."
         found.append({"order_ref": so["order_ref"], "message": msg})
         await admin_alerts.raise_alert("REFUND_PROBLEM", msg, order_id=so["order_id"], ref=so["order_ref"], dedupe=f"refund:{so['id']}")
-    return {"anomalies": found}
+    return found
+
+
+@router.post("/admin/sourcing/reconcile")
+async def reconcile(user: dict = Depends(require_module("orders"))):
+    return {"anomalies": await run_reconcile()}
+
+
+async def reconcile_loop(interval_s: int = 3600):
+    """Scheduled financial control; alerts are deduplicated, so several server processes are harmless."""
+    await asyncio.sleep(180)
+    while True:
+        try:
+            await run_reconcile()
+        except Exception:
+            logging.getLogger(__name__).exception("Scheduled financial reconciliation failed")
+        await asyncio.sleep(interval_s)
 
 
 async def setup_sourcing_admin():

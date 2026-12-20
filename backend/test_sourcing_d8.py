@@ -90,6 +90,8 @@ def test_failed_refund_raises_alert_and_reconcile_detects_missing_wallet_effect(
     assert client.post(f"/api/admin/sourcing-cancellations/{so['id']}/resume").json()["cancellation"]["status"] == "REFUNDED"
     # a ledger entry whose wallet transaction vanished is reported as an anomaly, once
     run(db_.wallet_transactions.delete_many({"ledger_id": {"$exists": True}}))
+    assert client.post("/api/admin/sourcing/reconcile").json()["anomalies"] == []  # still within the in-flight grace period
+    monkeypatch.setattr("sourcing_admin.GRACE_S", 0)
     first = client.post("/api/admin/sourcing/reconcile").json()["anomalies"]
     assert first and all("sans effet" in a["message"] for a in first)
     client.post("/api/admin/sourcing/reconcile")

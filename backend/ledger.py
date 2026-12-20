@@ -5,6 +5,9 @@ and the matching wallet transaction. The unique `idempotency_key` guarantees tha
 (double click, network retry, concurrent request) cannot debit or refund twice.
 """
 import asyncio
+import contextlib
+import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from pymongo.errors import DuplicateKeyError
@@ -14,12 +17,35 @@ from db import db, new_id, now_iso
 KINDS = {"EXTRA_DEBIT", "ITEM_REFUND", "PRICE_DIFF_REFUND", "CANCELLATION_REFUND", "PENALTY", "FEE", "ADJUSTMENT"}
 CREDIT_KINDS = {"ITEM_REFUND", "PRICE_DIFF_REFUND", "CANCELLATION_REFUND"}
 
-_locks: dict = {}
+LOCK_TTL_S = 30
+LOCK_WAIT_S = 15
 
 
-def user_lock(user_id: str) -> asyncio.Lock:
-    """Serialises balance-check + debit for one user inside this process (no Mongo replica set here)."""
-    return _locks.setdefault(user_id, asyncio.Lock())
+@contextlib.asynccontextmanager
+async def user_lock(user_id: str):
+    """Per-user lease lock stored in MongoDB, so balance-check + debit is serialised across server processes.
+
+    The lease expires after LOCK_TTL_S, so a crashed process cannot block a user forever.
+    """
+    owner = uuid.uuid4().hex
+    deadline = asyncio.get_event_loop().time() + LOCK_WAIT_S
+    while True:
+        now = datetime.now(timezone.utc)
+        lease = {"owner": owner, "expires_at": (now + timedelta(seconds=LOCK_TTL_S)).isoformat()}
+        taken = await db.user_locks.update_one({"_id": user_id, "expires_at": {"$lt": now.isoformat()}}, {"$set": lease})
+        if taken.modified_count:
+            break
+        try:
+            await db.user_locks.insert_one({"_id": user_id, **lease})
+            break
+        except DuplicateKeyError:
+            if asyncio.get_event_loop().time() > deadline:
+                raise TimeoutError("Une autre opération financière est en cours pour cet utilisateur.")
+            await asyncio.sleep(0.05)
+    try:
+        yield
+    finally:
+        await db.user_locks.delete_one({"_id": user_id, "owner": owner})
 
 
 async def post(*, key: str, user_id: str, kind: str, amount: float, currency: str, description: str,
@@ -46,13 +72,13 @@ async def post(*, key: str, user_id: str, kind: str, amount: float, currency: st
     # The wallet effect carries the ledger id, so a crash between the two writes is repaired on retry.
     if not entry.get("wallet_applied"):
         if not await db.wallet_transactions.find_one({"ledger_id": entry["id"]}):
-            if direction == "CREDIT":
-                tx = await add_wallet_tx(user_id, "general", amount, currency, "REFUND", "AVAILABLE",
-                                         description, None, order_id, actor_id)
-            else:
-                tx = await add_wallet_tx(user_id, "general", amount, currency, "WITHDRAWAL", "WITHDRAWN",
-                                         description, None, order_id, actor_id)
-            await db.wallet_transactions.update_one({"id": tx["id"]}, {"$set": {"ledger_id": entry["id"]}})
+            kind_w, status_w = ("REFUND", "AVAILABLE") if direction == "CREDIT" else ("WITHDRAWAL", "WITHDRAWN")
+            try:
+                # ledger_id is set at insertion and unique: a replay after a crash can never apply the effect twice.
+                await add_wallet_tx(user_id, "general", amount, currency, kind_w, status_w, description, None, order_id,
+                                    actor_id, extra={"ledger_id": entry["id"]})
+            except DuplicateKeyError:
+                pass
         await db.ledger_entries.update_one({"id": entry["id"]}, {"$set": {"wallet_applied": True}})
         entry["wallet_applied"] = True
     return {"entry": entry, "created": created}
@@ -62,3 +88,4 @@ async def setup_ledger():
     await db.ledger_entries.create_index("idempotency_key", unique=True)
     await db.ledger_entries.create_index([("user_id", 1), ("created_at", -1)])
     await db.ledger_entries.create_index("order_id")
+    await db.wallet_transactions.create_index("ledger_id", unique=True, partialFilterExpression={"ledger_id": {"$type": "string"}})

@@ -10,6 +10,9 @@ import api, { apiErr } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
+// Self-host tiles in production: the public OSM tile servers forbid heavy use.
+const TILE_URL = process.env.REACT_APP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+
 L.Icon.Default.mergeOptions({ iconUrl, iconRetinaUrl, shadowUrl });
 
 const DEFAULT_CENTER = [4.05, 9.7];
@@ -105,7 +108,7 @@ export function MapPicker({ lat, lon, onChange, onAddress, countryCode, height =
       )}
       <div style={{ height }} className="rounded-lg overflow-hidden border">
         <MapContainer center={position || DEFAULT_CENTER} zoom={position ? 15 : 5} style={{ height: "100%", width: "100%" }} scrollWheelZoom>
-          <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
+          <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url={TILE_URL} />
           <ClickToPlace onPlace={(a, b) => place(a, b)} />
           <Recenter position={position} zoom={15} />
           {position && <Marker position={position} draggable ref={markerRef} eventHandlers={dragHandlers} />}
@@ -123,7 +126,7 @@ export function SalePointsMap({ points, height = 300 }) {
   return (
     <div style={{ height }} className="rounded-lg overflow-hidden border mb-4" data-testid="sale-points-map">
       <MapContainer center={center} zoom={withPos.length ? 11 : 5} style={{ height: "100%", width: "100%" }}>
-        <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
+        <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url={TILE_URL} />
         <Recenter position={null} zoom={11} />
         {withPos.map((p) => (
           <Marker key={p.id} position={[Number(p.lat), Number(p.lon)]}>
@@ -142,7 +145,7 @@ export function RouteMap({ stops, delivery, segments = [], height = 320 }) {
   return (
     <div style={{ height }} className="rounded-lg overflow-hidden border" data-testid="route-map">
       <MapContainer bounds={bounds || undefined} boundsOptions={{ padding: [30, 30] }} center={pts[0] || DEFAULT_CENTER} zoom={bounds ? undefined : 12} style={{ height: "100%", width: "100%" }}>
-        <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
+        <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url={TILE_URL} />
         <Recenter position={null} zoom={11} />
         {segments.filter((sg) => !sg.duplicate).map((sg, i) => (
           <Polyline key={i} positions={sg.geometry} pathOptions={{ color: sg.kind === "DELIVERY" ? "#16a34a" : "#2563eb", weight: 4 }} />

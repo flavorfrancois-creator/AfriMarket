@@ -70,7 +70,7 @@ async def _event(order_id: str, kind: str, actor: dict, detail: dict, item_id: O
 async def _recompute(so_id: str) -> str:
     so = await db.sourcing_orders.find_one({"id": so_id})
     items = await db.sourcing_items.find({"sourcing_order_id": so_id}).to_list(500)
-    status = derive_order_status([i["status"] for i in items], bool(so.get("plan_id")))
+    status = so.get("delivery_status") or derive_order_status([i["status"] for i in items], bool(so.get("plan_id")))
     cancelled = sum(1 for i in items if i["status"] == "CANCELLED")
     await db.sourcing_orders.update_one({"id": so_id}, {"$set": {
         "status": status, "partially_cancelled": 0 < cancelled < len(items), "updated_at": now_iso()}})
@@ -292,6 +292,8 @@ async def transfer_item(so_id: str, item_id: str, req: TransferReq, user: dict =
                                                       "reason": req.reason, "offer_price": offer and offer["unit_price"],
                                                       "offer_currency": offer and offer["currency"]}, item_id)
     await _recompute(so_id)
+    await notify(so["customer_id"], "ORDER_MODIFIED", "Commande modifiée", f"Le point d'achat de « {item['name']} » a changé (commande {so['order_ref']}).",
+                 f"/account/orders?order_id={so['order_id']}")
     return {"status": "TO_SOURCE", "sale_point_id": req.sale_point_id}
 
 
@@ -307,12 +309,62 @@ async def seller_cancel_item(so_id: str, item_id: str, user: dict = Depends(requ
     return {"status": await _recompute(so_id)}
 
 
+async def restore_stock(item: dict):
+    """Gives the catalogue stock of a cancelled line back, at most once per item (atomic claim)."""
+    if not (await db.sourcing_items.update_one({"id": item["id"], "stock_restored": {"$ne": True}}, {"$set": {"stock_restored": True}})).modified_count:
+        return
+    order = await db.orders.find_one({"id": item["order_id"]})
+    try:
+        oi = order["items"][item["line_index"]]
+    except (TypeError, KeyError, IndexError):
+        return
+    if oi.get("variant_id"):
+        await db.products.update_one({"id": oi["product_id"], "variants.id": oi["variant_id"]},
+                                     {"$inc": {"variants.$.stock": oi["qty"], "variants.$.sold": -oi["qty"], "stock": oi["qty"], "sold": -oi["qty"]}})
+    else:
+        await db.products.update_one({"id": oi["product_id"]}, {"$inc": {"stock": oi["qty"], "sold": -oi["qty"]}})
+
+
 async def _refund_item(so: dict, item: dict, actor: dict, reason: str):
+    await restore_stock(item)
     await ledger.post(key=f"item:{item['id']}:refund", user_id=so["customer_id"], kind="ITEM_REFUND",
                       amount=_amount(item), currency=item["currency"], order_id=so["order_id"], item_id=item["id"],
                       actor_id=actor["id"], description=f"Remboursement article {item['name']} (commande {so['order_ref']})",
                       detail={"reason": reason, "unit_price": item["unit_price"], "qty": item["qty"]})
     await _event(so["id"], "ITEM_CANCELLED", actor, {"reason": reason, "refund": _amount(item)}, item["id"])
+
+
+@router.post("/sourcing-orders/{so_id}/start-delivery")
+async def start_delivery(so_id: str, user: dict = Depends(require_sales_profile("DEPENDENT"))):
+    await _own_workspace(so_id, user)
+    # Atomic claim, mutually exclusive with the cancellation claim (which also tests this field).
+    claimed = await db.sourcing_orders.update_one(
+        {"id": so_id, "status": "SOURCED", "cancellation": {"$exists": False}, "delivery_status": {"$exists": False}},
+        {"$set": {"delivery_status": "IN_DELIVERY", "status": "IN_DELIVERY", "delivery_started_at": now_iso(), "updated_at": now_iso()}})
+    if not claimed.modified_count:
+        raise HTTPException(status_code=409, detail="La livraison ne peut démarrer que lorsque tous les articles actifs sont achetés.")
+    so = await db.sourcing_orders.find_one({"id": so_id})
+    await db.orders.update_one({"id": so["order_id"]}, {"$set": {"status": "EXPEDIEE"}})
+    await _event(so_id, "DELIVERY_STARTED", user, {})
+    await notify(so["customer_id"], "DELIVERY_STARTED", "Livraison en cours", f"Votre commande {so['order_ref']} est en route.",
+                 f"/account/orders?order_id={so['order_id']}")
+    return {"status": "IN_DELIVERY"}
+
+
+@router.post("/sourcing-orders/{so_id}/complete-delivery")
+async def complete_delivery(so_id: str, user: dict = Depends(require_sales_profile("DEPENDENT"))):
+    await _own_workspace(so_id, user)
+    claimed = await db.sourcing_orders.update_one(
+        {"id": so_id, "delivery_status": "IN_DELIVERY"},
+        {"$set": {"delivery_status": "DELIVERED", "status": "DELIVERED", "delivered_at": now_iso(), "updated_at": now_iso()}})
+    if not claimed.modified_count:
+        raise HTTPException(status_code=409, detail="La commande n'est pas en cours de livraison.")
+    so = await db.sourcing_orders.find_one({"id": so_id})
+    await db.orders.update_one({"id": so["order_id"]}, {"$set": {"status": "LIVREE"}})
+    await _event(so_id, "DELIVERED", user, {})
+    await notify(so["customer_id"], "DELIVERED", "Commande livrée", f"Votre commande {so['order_ref']} a été livrée.",
+                 f"/account/orders?order_id={so['order_id']}")
+    return {"status": "DELIVERED"}
 
 
 # ---------------------------------------------------------------- client

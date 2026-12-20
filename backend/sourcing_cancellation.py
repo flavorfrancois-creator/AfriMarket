@@ -17,7 +17,7 @@ from db import db, new_id, now_iso, serialize
 from pricing_rules import money
 from rbac import require_module
 from security import get_current_user
-from sourcing_orders import _event, _present, _recompute
+from sourcing_orders import _event, _present, _recompute, restore_stock
 
 router = APIRouter(prefix="/api")
 
@@ -83,10 +83,13 @@ async def cancel_sourcing_order(so_id: str, req: CancelReq, user: dict = Depends
             raise HTTPException(status_code=409, detail="Les montants ont changé : consultez à nouveau le récapitulatif.")
         record = {**preview, "id": new_id(), "status": "CANCELLATION_PENDING", "requested_at": now_iso(), "requested_by": user["id"]}
         # Atomic claim: only one request can start the cancellation of a given order.
-        claimed = await db.sourcing_orders.update_one({"id": so_id, "cancellation": {"$exists": False}}, {"$set": {"cancellation": record}})
+        claimed = await db.sourcing_orders.update_one({"id": so_id, "cancellation": {"$exists": False}, "delivery_status": {"$exists": False}},
+                                                   {"$set": {"cancellation": record}})
         if claimed.modified_count:
             await _event(so_id, "CANCELLATION_REQUESTED", user, {k: preview[k] for k in ("refund", "total_retained")})
         so = await db.sourcing_orders.find_one({"id": so_id})
+        if not so.get("cancellation"):
+            raise HTTPException(status_code=409, detail="Cette commande ne peut plus être annulée.")
     try:
         return await _finish(so, user)
     except HTTPException:
@@ -124,6 +127,8 @@ async def _finish(so: dict, actor: dict) -> dict:
     won = await db.sourcing_orders.update_one({"id": so["id"], "cancellation.status": "REFUND_PENDING"},
                                               {"$set": {"cancellation.status": "REFUNDED", "cancellation.refunded_at": now_iso()}})
     if won.modified_count:  # only the request that completes the refund notifies and closes the order
+        async for it in db.sourcing_items.find({"sourcing_order_id": so["id"]}):
+            await restore_stock(it)
         await _recompute(so["id"])
         await db.orders.update_one({"id": so["order_id"], "status": {"$nin": list(NOT_CANCELLABLE_ORDER)}},
                                    {"$set": {"status": "ANNULEE", "cancelled_at": now_iso(), "cancelled_by": actor["id"],

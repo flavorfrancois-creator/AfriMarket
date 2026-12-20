@@ -1,5 +1,5 @@
 import React, { useEffect, useState, createContext, useContext, useCallback } from "react";
-import { Navigate, useNavigate, Link, useSearchParams } from "react-router-dom";
+import { Navigate, useNavigate, useLocation, Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, BarChart, Bar, CartesianGrid,
@@ -34,9 +34,19 @@ const MerchantCtx = createContext(null);
 export const useMerchant = () => useContext(MerchantCtx);
 
 
+const SOURCING_PATHS = ["/merchant/sourcing", "/merchant/offers", "/merchant/sourcing-search", "/merchant/sourcing-orders"];
+const SOURCING_NAV = [
+  { to: "/merchant/sourcing", label: "Approvisionnement", icon: Store, testid: "sourcing" },
+  { to: "/merchant/offers", label: "Offres fournisseurs", icon: Store, testid: "offers" },
+  { to: "/merchant/sourcing-search", label: "Recherche d'achats", icon: Store, testid: "sourcing-search" },
+  { to: "/merchant/sourcing-orders", label: "Commandes à approvisionner", icon: Store, testid: "sourcing-orders" },
+];
+
 export function MerchantLayout() {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const { pathname } = useLocation();
   const [shop, setShop] = useState(undefined);
   const [shops, setShops] = useState([]);
   const reload = useCallback(() => {
@@ -45,7 +55,17 @@ export function MerchantLayout() {
   useEffect(() => { reload(); }, [reload]);
 
   if (shop === undefined) return <Loading full />;
-  if (!shop || shop.status !== "APPROVED") return <Navigate to="/merchant/onboarding" replace />;
+  if (!shop || shop.status !== "APPROVED") {
+    // A dependent seller sources from other shops: the sourcing pages do not need a shop of their own.
+    if (user?.sales_profile === "DEPENDENT" && SOURCING_PATHS.includes(pathname)) {
+      return (
+        <MerchantCtx.Provider value={{ shop: null, reload }}>
+          <DashboardShell nav={SOURCING_NAV} title="Approvisionnement" subtitle="Espace commerçant" />
+        </MerchantCtx.Provider>
+      );
+    }
+    return <Navigate to="/merchant/onboarding" replace />;
+  }
 
   const changeShop = async (shopId) => {
     try {
