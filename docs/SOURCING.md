@@ -104,3 +104,10 @@ Le portefeuille reste `wallet_transactions` ; chaque écriture du grand livre y 
 
 Couverture des scénarios : 1–3 `test_sourcing_d5`, 4–6 `test_sourcing_d6`, 7 `test_sourcing_d7`,
 8 et 10 `test_pricing_d4`, 9 `test_sourcing_d9`.
+
+## Synchronisation automatique des taux de change
+
+`backend/fx_sync.py` : une boucle (`FX_SYNC_INTERVAL_S`, défaut 3600 s) lit les taux en ligne (`FX_API_URL`, via `fx.get_rates`) et ajoute à `fx_rates` des paires `USD/<devise>` (`source = AUTO:<hôte>`, `as_of`, `auto: true`). Une écriture n'a lieu que si le taux a changé (> 0,01 %) ou a plus de 24 h. Un taux saisi manuellement depuis moins de `FX_MANUAL_HOLD_H` (24 h) n'est pas écrasé. Les paires croisées (ex. EUR→XOF) sont triangulées par USD dans `pricing_admin.convert_amount`, avec la date la plus ancienne. En cas d'échec : derniers taux conservés et alerte admin `FINANCIAL_ANOMALY` (une seule tant qu'elle est ouverte).
+API (module `finance`) : `POST /api/admin/fx-rates/sync`, `GET /api/admin/fx-rates/status`.
+
+Paramètres Monity World par pays : à venir (tableau de bord admin), non implémentés.

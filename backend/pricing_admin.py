@@ -122,7 +122,16 @@ async def latest_rate(base: str, quote: str, at: Optional[str] = None) -> Option
 
 
 async def convert_amount(amount: float, src: str, dst: str, at: Optional[str] = None) -> dict:
-    rate = None if src.upper() == dst.upper() else await latest_rate(src.upper(), dst.upper(), at)
+    src, dst = src.upper(), dst.upper()
+    rate = None if src == dst else await latest_rate(src, dst, at)
+    if src != dst and not rate and "USD" not in (src, dst):
+        # no direct pair: triangulate through USD with two stored, dated rates (the older date is reported)
+        a, b = await latest_rate(src, "USD", at), await latest_rate("USD", dst, at)
+        if a and b:
+            ra = a["rate"] if a["base"] == src else 1 / a["rate"]
+            rb = b["rate"] if b["base"] == "USD" else 1 / b["rate"]
+            rate = {"base": src, "quote": dst, "rate": ra * rb, "source": f"{a.get('source')}+{b.get('source')}",
+                    "as_of": min(a["as_of"], b["as_of"])}
     return pricing_rules.convert(amount, src, dst, rate)
 
 

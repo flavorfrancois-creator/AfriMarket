@@ -45,6 +45,7 @@ import geo_rules
 import sourcing_points
 import sourcing_offers
 import pricing_admin
+import fx_sync
 import sourcing_search
 import sourcing_orders
 import sourcing_cancellation
@@ -5607,6 +5608,7 @@ app.include_router(categories.router)
 app.include_router(sourcing_points.router)
 app.include_router(sourcing_offers.router)
 app.include_router(pricing_admin.router)
+app.include_router(fx_sync.router)
 app.include_router(sourcing_search.router)
 app.include_router(sourcing_orders.router)
 app.include_router(sourcing_cancellation.router)
@@ -5638,6 +5640,7 @@ async def startup():
     await sourcing_search.setup_sourcing_search()
     await sourcing_orders.setup_sourcing_orders()
     await sourcing_admin.setup_sourcing_admin()
+    asyncio.create_task(fx_sync.fx_sync_loop(int(os.environ.get("FX_SYNC_INTERVAL_S", "3600"))))
     asyncio.create_task(sourcing_admin.reconcile_loop(int(os.environ.get("RECONCILE_INTERVAL_S", "3600"))))
     await geo.setup_geo()
     await live.setup_live()

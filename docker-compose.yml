@@ -41,6 +41,7 @@ services:
       OSRM_URL: ${OSRM_URL:-https://router.project-osrm.org}
       GEO_USER_AGENT: ${GEO_USER_AGENT:-AfriMarket/1.0 (marketplace logistics)}
       RECONCILE_INTERVAL_S: ${RECONCILE_INTERVAL_S:-3600}
+      FX_SYNC_INTERVAL_S: ${FX_SYNC_INTERVAL_S:-3600}
     depends_on:
       mongo:
         condition: service_healthy
