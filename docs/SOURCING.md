@@ -111,3 +111,10 @@ Couverture des scénarios : 1–3 `test_sourcing_d5`, 4–6 `test_sourcing_d6`, 
 API (module `finance`) : `POST /api/admin/fx-rates/sync`, `GET /api/admin/fx-rates/status`.
 
 Paramètres Monity World par pays : à venir (tableau de bord admin), non implémentés.
+
+## Rechargement du portefeuille (Monity World)
+
+`backend/wallet_topup.py` + `frontend/src/components/WalletTopup.jsx` (page Portefeuille du client, onglet « Rechargements » de l'admin).
+- Paramètres par pays : API de paiement du pays (fournisseur `MONITY_WORLD`, type PAYMENT/BOTH) ; `merchant_id` = code du lien e-commerce (ex. `ECM…`), `api_url` = origine (défaut `https://monityworld.win`).
+- Flux : `POST /api/wallet/topups` crée la demande → le client paie dans la fenêtre Monity World → le résultat `monity:result` est envoyé à `POST /api/wallet/topups/{id}/result`.
+- **Ce résultat n'est qu'une déclaration** (falsifiable côté navigateur) : il ne crédite jamais. Le crédit se fait seulement via `verify_with_provider` (à brancher sur la vérification de statut Monity World, non documentée à ce jour) ou par confirmation d'un admin finance (`POST /api/admin/wallet-topups/{id}/confirm`). Crédit idempotent (`ledger` clé `topup:<id>`) ; un identifiant de transaction ne sert qu'une fois.

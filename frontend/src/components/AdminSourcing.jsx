@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { AdminTopups } from "@/components/WalletTopup";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const STATUS = {
@@ -126,10 +127,11 @@ export function AdminSourcing() {
     <div>
       <PageHeader title="Commandes d'approvisionnement" subtitle="Suivi, remboursements et alertes" />
       <Tabs defaultValue="orders">
-        <TabsList><TabsTrigger value="orders">Commandes</TabsTrigger><TabsTrigger value="refunds">Remboursements</TabsTrigger><TabsTrigger value="alerts">Alertes</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="orders">Commandes</TabsTrigger><TabsTrigger value="refunds">Remboursements</TabsTrigger><TabsTrigger value="alerts">Alertes</TabsTrigger><TabsTrigger value="topups">Rechargements</TabsTrigger></TabsList>
         <TabsContent value="orders"><Orders /></TabsContent>
         <TabsContent value="refunds"><Refunds /></TabsContent>
         <TabsContent value="alerts"><Alerts /></TabsContent>
+        <TabsContent value="topups"><AdminTopups /></TabsContent>
       </Tabs>
     </div>
   );

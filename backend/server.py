@@ -50,6 +50,7 @@ import sourcing_search
 import sourcing_orders
 import sourcing_cancellation
 import sourcing_admin
+import wallet_topup
 import geo
 import sms_relay
 from supplier_import import normalize_image_url, _root_for_host, SupplierPageError, fetch_supplier_page, validate_supplier_url, download_image, _sniff_image
@@ -5613,6 +5614,7 @@ app.include_router(sourcing_search.router)
 app.include_router(sourcing_orders.router)
 app.include_router(sourcing_cancellation.router)
 app.include_router(sourcing_admin.router)
+app.include_router(wallet_topup.router)
 app.include_router(geo.router)
 app.include_router(sms_relay.router)
 import live
@@ -5640,6 +5642,7 @@ async def startup():
     await sourcing_search.setup_sourcing_search()
     await sourcing_orders.setup_sourcing_orders()
     await sourcing_admin.setup_sourcing_admin()
+    await wallet_topup.setup_topups()
     asyncio.create_task(fx_sync.fx_sync_loop(int(os.environ.get("FX_SYNC_INTERVAL_S", "3600"))))
     asyncio.create_task(sourcing_admin.reconcile_loop(int(os.environ.get("RECONCILE_INTERVAL_S", "3600"))))
     await geo.setup_geo()

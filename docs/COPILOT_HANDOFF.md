@@ -51,3 +51,7 @@ Importer `server` demande : `MONGO_URL`, `DB_NAME`, `JWT_SECRET`, `EMAIL_ENCRYPT
 
 ## Méthode
 Procède par étapes. Après chaque étape : exécute les tests, vérifie les permissions et les interactions avec l'existant, corrige avant de continuer. Mets à jour `docs/SOURCING.md` pour tout changement d'API, de règle ou de paramètre. Une fois terminé, mets à jour la PR #1.
+
+
+## Mise à jour : rechargement Monity World
+Fait : flux de rechargement (voir docs/SOURCING.md). Reste : implémenter `wallet_topup.verify_with_provider` avec l'API de statut de Monity World (confirmation automatique), puis les retraits (envoi d'argent).
