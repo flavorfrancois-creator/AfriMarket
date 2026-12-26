@@ -53,6 +53,7 @@ import sourcing_admin
 import wallet_topup
 import ui_prefs
 import hardening
+import rbac_ext
 import geo
 import sms_relay
 from supplier_import import normalize_image_url, _root_for_host, SupplierPageError, fetch_supplier_page, validate_supplier_url, download_image, _sniff_image
@@ -5625,6 +5626,7 @@ app.include_router(sourcing_cancellation.router)
 app.include_router(sourcing_admin.router)
 app.include_router(wallet_topup.router)
 app.include_router(ui_prefs.router)
+app.include_router(rbac_ext.router)
 app.include_router(geo.router)
 app.include_router(sms_relay.router)
 import live
