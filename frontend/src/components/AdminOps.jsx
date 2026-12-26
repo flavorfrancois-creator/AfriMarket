@@ -104,42 +104,15 @@ function System() {
   );
 }
 
-function Companies() {
-  const [rows, setRows] = useState(null);
-  const [f, setF] = useState({ name: "", kind: "COMPANY" });
-  const load = useCallback(() => api.get("/admin/companies").then((r) => setRows(r.data)).catch((e) => toast.error(apiErr(e))), []);
-  useEffect(() => { load(); }, [load]);
-  const create = async () => {
-    try { await api.post("/admin/companies", f); setF({ name: "", kind: "COMPANY" }); load(); } catch (e) { toast.error(apiErr(e)); }
-  };
-  return (
-    <div className="space-y-4">
-      <div className="bg-card border border-border rounded-xl p-4 flex flex-wrap gap-2">
-        <Input className="flex-1 min-w-48" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Nom de l'entreprise ou agence" data-testid="company-name" />
-        <Select value={f.kind} onChange={(v) => setF({ ...f, kind: v })} options={{ COMPANY: "Entreprise", AGENCY: "Agence" }} />
-        <Button disabled={!f.name.trim()} onClick={create} data-testid="company-create">Créer</Button>
-      </div>
-      {!rows ? <Loading /> : !rows.length ? <EmptyState title="Aucune entreprise" description="Rattachez ensuite des boutiques via PUT /api/admin/shops/{id}/company." /> : rows.map((c) => (
-        <div key={c.id} className="bg-card border border-border rounded-xl p-4">
-          <div className="font-semibold">{c.name} <span className="text-xs text-muted-foreground">({c.kind === "AGENCY" ? "agence" : "entreprise"})</span></div>
-          <div className="text-sm text-muted-foreground">{c.shops.length} boutique(s) : {c.shops.map((s) => s.name).join(", ") || "—"}</div>
-          <div className="text-sm">Ventes : {Object.entries(c.sales_by_currency).map(([k, v]) => `${v.toLocaleString("fr-FR")} ${k}`).join(" · ") || "—"}</div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function AdminOps() {
   return (
     <div data-testid="admin-ops-page">
       <PageHeader title="Support, sécurité & exploitation" subtitle="Tickets clients, incidents de sécurité, état du système" />
       <Tabs defaultValue="tickets">
-        <TabsList><TabsTrigger value="tickets">Support</TabsTrigger><TabsTrigger value="incidents">Incidents</TabsTrigger><TabsTrigger value="system">Système</TabsTrigger><TabsTrigger value="companies">Entreprises</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="tickets">Support</TabsTrigger><TabsTrigger value="incidents">Incidents</TabsTrigger><TabsTrigger value="system">Système</TabsTrigger></TabsList>
         <TabsContent value="tickets"><Tickets /></TabsContent>
         <TabsContent value="incidents"><Incidents /></TabsContent>
         <TabsContent value="system"><System /></TabsContent>
-        <TabsContent value="companies"><Companies /></TabsContent>
       </Tabs>
     </div>
   );
