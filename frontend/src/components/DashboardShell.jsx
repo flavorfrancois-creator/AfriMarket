@@ -11,7 +11,8 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Menu, Bell, User, LogOut, Store, Home, LayoutDashboard } from "lucide-react";
+import { Menu, Bell, User, LogOut, Store, Home, LayoutDashboard, Palette, Check } from "lucide-react";
+import { DASHBOARD_THEMES, themeClass } from "@/lib/dashboardThemes";
 
 export const isPartnerRole = (role) => role === "RELAY_MANAGER" || role === "CARRIER_AGENT";
 
@@ -53,9 +54,15 @@ function SidebarContent({ nav, title, subtitle }) {
 }
 
 export function DashboardShell({ nav, title, subtitle, headerAction }) {
-  const { user, logout, switchProfile } = useAuth();
+  const { user, logout, switchProfile, setUser } = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
+  const theme = user?.ui_preferences?.dashboard_theme || "default";
+  const chooseTheme = async (id) => {
+    const previous = user;
+    setUser({ ...user, ui_preferences: { ...(user.ui_preferences || {}), dashboard_theme: id } });
+    try { await api.put("/me/preferences", { dashboard_theme: id }); } catch (e) { setUser(previous); toast.error(apiErr(e)); }
+  };
   const partner = isPartnerRole(user?.role);
   const [notifs, setNotifs] = useState([]);
   const [unread, setUnread] = useState(0);
@@ -132,9 +139,9 @@ export function DashboardShell({ nav, title, subtitle, headerAction }) {
   };
 
   return (
-    <div className="min-h-screen flex bg-background">
+    <div className={`min-h-screen flex bg-background ${themeClass(theme)}${theme === "securite" ? " dark" : ""}`}>
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex w-64 border-r border-border bg-card flex-col fixed inset-y-0 z-30">
+      <aside className="dash-sidebar hidden lg:flex w-64 border-r border-border bg-card flex-col fixed inset-y-0 z-30">
         <SidebarContent nav={nav} title={title} subtitle={subtitle} />
       </aside>
 
@@ -156,6 +163,24 @@ export function DashboardShell({ nav, title, subtitle, headerAction }) {
           <div className="ml-auto flex items-center gap-1.5">
             {headerAction}
             <LanguageSwitcher compact />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" title="Thème du tableau de bord" data-testid="theme-btn">
+                  <Palette className="w-5 h-5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60">
+                <div className="px-2 py-1.5 text-sm font-semibold">Thème du tableau de bord</div>
+                <DropdownMenuSeparator />
+                {DASHBOARD_THEMES.map((th) => (
+                  <DropdownMenuItem key={th.id} onSelect={() => chooseTheme(th.id)} data-testid={`theme-${th.id}`}>
+                    <span className="flex mr-2">{th.swatch.map((c) => <span key={c} className="w-3 h-3 rounded-full border border-border -ml-0.5 first:ml-0" style={{ background: c }} />)}</span>
+                    <span className="flex-1">{th.label}</span>
+                    {theme === th.id && <Check className="w-4 h-4" />}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
             {!partner && (
               <Button variant="ghost" size="icon" onClick={() => navigate("/")} title={t("home")} className="hidden sm:inline-flex" data-testid="dash-home">
                 <Home className="w-5 h-5" />

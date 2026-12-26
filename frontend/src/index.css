@@ -118,3 +118,17 @@ body {
 @layer base {
     [data-debug-wrapper="true"] { display: contents !important; }
 }
+
+/* ---- Dashboard themes (visual only; selected per user, see lib/dashboardThemes.js) ---- */
+.dash-theme-violet { --background: 245 30% 96%; --card: 0 0% 100%; --primary: 245 27% 53%; --primary-foreground: 0 0% 100%; --accent: 245 40% 94%; --accent-foreground: 245 27% 40%; --secondary: 45 90% 60%; --secondary-foreground: 30 40% 15%; --muted: 245 25% 94%; --border: 245 20% 90%; --ring: 245 27% 53%; --radius: 1.25rem; }
+.dash-theme-violet .dash-sidebar { background: hsl(245 27% 53%); --foreground: 0 0% 100%; --muted-foreground: 245 30% 85%; --accent: 245 27% 62%; --accent-foreground: 0 0% 100%; --border: 245 27% 62%; --primary: 45 95% 60%; color: #fff; }
+.dash-theme-securite { --background: 240 10% 4%; --foreground: 0 0% 96%; --card: 240 8% 8%; --card-foreground: 0 0% 96%; --popover: 240 8% 8%; --popover-foreground: 0 0% 96%; --primary: 228 100% 62%; --primary-foreground: 0 0% 100%; --secondary: 240 6% 14%; --secondary-foreground: 0 0% 96%; --muted: 240 6% 14%; --muted-foreground: 240 5% 65%; --accent: 240 8% 14%; --accent-foreground: 228 100% 72%; --border: 240 6% 16%; --input: 240 6% 16%; --ring: 228 100% 62%; --radius: 0.6rem; color-scheme: dark; }
+.dash-theme-verre { --background: 30 20% 94%; --card: 0 0% 100%; --primary: 17 88% 58%; --primary-foreground: 0 0% 100%; --accent: 80 55% 90%; --accent-foreground: 80 60% 25%; --border: 0 0% 100% / 0.6; --radius: 1.25rem; background: linear-gradient(135deg, hsl(30 30% 92%), hsl(90 30% 90%)); }
+.dash-theme-verre .bg-card { background-color: hsl(0 0% 100% / 0.62); backdrop-filter: blur(16px); }
+.dash-theme-verre .border-border { border-color: hsl(0 0% 100% / 0.7); }
+.dash-theme-corail { --background: 30 18% 95%; --card: 0 0% 100%; --primary: 5 83% 65%; --primary-foreground: 0 0% 100%; --accent: 8 80% 94%; --accent-foreground: 5 70% 45%; --radius: 1.4rem; }
+.dash-theme-corail .dash-sidebar { background: hsl(232 40% 11%); --foreground: 0 0% 96%; --muted-foreground: 232 15% 65%; --accent: 232 35% 20%; --accent-foreground: 5 90% 72%; --border: 232 30% 18%; color: #fff; }
+.dash-theme-applify { --background: 245 50% 97%; --card: 0 0% 100%; --primary: 262 80% 50%; --primary-foreground: 0 0% 100%; --accent: 262 70% 95%; --accent-foreground: 262 80% 42%; --secondary: 18 100% 64%; --border: 245 40% 93%; --radius: 1rem; }
+.dash-theme-cognify { --background: 220 14% 96%; --card: 0 0% 100%; --primary: 142 71% 36%; --primary-foreground: 0 0% 100%; --accent: 142 50% 93%; --accent-foreground: 142 71% 25%; --secondary: 330 80% 60%; --border: 220 13% 91%; --radius: 1.5rem; }
+.dash-theme-lavande { --background: 250 70% 93%; --card: 0 0% 100%; --primary: 245 55% 48%; --primary-foreground: 0 0% 100%; --accent: 270 70% 92%; --accent-foreground: 245 55% 40%; --border: 250 40% 88%; --radius: 1.25rem; background: linear-gradient(160deg, hsl(220 70% 90%), hsl(300 60% 93%)); }
+.dash-theme-lavande .bg-card { background-color: hsl(0 0% 100% / 0.55); backdrop-filter: blur(14px); }
