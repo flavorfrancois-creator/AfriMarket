@@ -41,11 +41,26 @@ async def diagnose(country=None) -> dict:
 
 
 @router.get("/email-diagnosis")
-async def email_diagnosis(user: dict = Depends(require_module("settings"))):
+async def email_diagnosis(user: dict = Depends(require_module("audit"))):
     return await diagnose(user.get("country"))
 
 
 @router.post("/email-test")
-async def email_test(user: dict = Depends(require_module("settings"))):
-    sent = await emailer.send_2fa_code(user["email"], "000000", user.get("language") or "fr", user.get("name", ""), user.get("country"))
-    return {"sent": bool(sent), "to": user["email"], "diagnosis": await diagnose(user.get("country"))}
+async def email_test(user: dict = Depends(require_module("audit"))):
+    """Sends a real test message and reports, per profile, the exact error when it fails."""
+    subject, body = "Test e-mail AfriMarket", "Ceci est un e-mail de test envoyé depuis le journal d'audit."
+    html = messaging._html(body)
+    results = []
+    profiles = [p for p in await messaging._ensure_email_profiles() if p.get("enabled") and p.get("provider") in ("resend", "smtp")]
+    for cfg in profiles:
+        name = cfg.get("name") or cfg["provider"]
+        try:
+            await messaging._send_email_profile(cfg, user["email"], subject, html)
+            results.append({"profile": name, "ok": True, "error": ""})
+        except Exception as e:  # shown to the admin to fix the configuration
+            results.append({"profile": name, "ok": False, "error": f"{type(e).__name__}: {str(e)[:200]}"})
+    if not profiles:
+        ok = await emailer.send_email(to=user["email"], subject=subject, html=html)
+        results.append({"profile": "service par défaut", "ok": bool(ok), "error": "" if ok else "non configuré ou refusé (voir diagnostic)"})
+    return {"sent": any(r["ok"] for r in results), "to": user["email"], "results": results,
+            "diagnosis": await diagnose(user.get("country"))}
