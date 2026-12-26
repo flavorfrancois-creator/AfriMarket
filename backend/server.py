@@ -51,6 +51,8 @@ import sourcing_orders
 import sourcing_cancellation
 import sourcing_admin
 import wallet_topup
+import ui_prefs
+import hardening
 import geo
 import sms_relay
 from supplier_import import normalize_image_url, _root_for_host, SupplierPageError, fetch_supplier_page, validate_supplier_url, download_image, _sniff_image
@@ -494,6 +496,7 @@ def _user_public(user: dict) -> dict:
         "carrier_id": user.get("carrier_id"),
         "relay_edit_mode": user.get("relay_edit_mode", "NONE"),
         "language": user.get("language") or "fr",
+        "ui_preferences": user.get("ui_preferences") or {},
         "last_seen": user.get("last_seen"),
         "online": _is_online(user.get("last_seen")),
     }
@@ -5615,6 +5618,7 @@ app.include_router(sourcing_orders.router)
 app.include_router(sourcing_cancellation.router)
 app.include_router(sourcing_admin.router)
 app.include_router(wallet_topup.router)
+app.include_router(ui_prefs.router)
 app.include_router(geo.router)
 app.include_router(sms_relay.router)
 import live
@@ -5628,10 +5632,12 @@ app.include_router(live_auto_engine.router)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=False,
-    allow_origins=["*"],
+    allow_origins=hardening.cors_origins(),
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+hardening.install(app)
 
 
 @app.on_event("startup")

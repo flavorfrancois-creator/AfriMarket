@@ -21,6 +21,9 @@ async def _ensure_super_admin(db, email, password):
 
 
 async def seed(db):
+    if os.environ["ADMIN_PASSWORD"] in ("ChangeMe@2026", "admin", "password"):
+        import logging
+        logging.getLogger("seed").warning("ADMIN_PASSWORD is a default value: change it before going to production.")
     await _ensure_super_admin(db, os.environ["ADMIN_EMAIL"], os.environ["ADMIN_PASSWORD"])
     if await db.categories.count_documents({}) == 0:
         for c in DEFAULT_CATEGORIES:
