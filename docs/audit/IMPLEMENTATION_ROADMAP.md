@@ -30,3 +30,8 @@ Thème par défaut : l'identité actuelle (orange, clair/sombre). Les thèmes ch
 
 ## Décision attendue
 Autorisation explicite pour démarrer, en commençant par l'étape 1 (thèmes), puis l'étape 2 (sécurité).
+
+## Statut d'exécution
+- Étape 1 (thèmes) : FAIT — `PUT /api/me/preferences`, `lib/dashboardThemes.js`, sélecteur dans l'en-tête.
+- Étape 2 (sécurité P0) : FAIT — CORS via `CORS_ORIGINS`, en-têtes de sécurité, limite `RATE_LIMIT_PER_MIN` (défaut 120/min/IP) sur auth/paiements/uploads, avertissement mot de passe admin par défaut.
+- Étapes 3 à 9 : NON démarrées (risque élevé : argent, auth, RBAC, découpage de `server.py`) — à faire une par une avec validation.

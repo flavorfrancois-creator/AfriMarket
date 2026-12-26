@@ -52,6 +52,7 @@ import sourcing_cancellation
 import sourcing_admin
 import wallet_topup
 import ui_prefs
+import hardening
 import geo
 import sms_relay
 from supplier_import import normalize_image_url, _root_for_host, SupplierPageError, fetch_supplier_page, validate_supplier_url, download_image, _sniff_image
@@ -5631,10 +5632,12 @@ app.include_router(live_auto_engine.router)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=False,
-    allow_origins=["*"],
+    allow_origins=hardening.cors_origins(),
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+hardening.install(app)
 
 
 @app.on_event("startup")
