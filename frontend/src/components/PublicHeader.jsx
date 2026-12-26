@@ -173,7 +173,10 @@ export function PublicHeader() {
               <Button variant="ghost" className="rounded-full hidden sm:inline-flex" onClick={() => navigate("/login", { state: { from: location.pathname + location.search } })} data-testid="login-btn">
                 {t("login")}
               </Button>
-              <Button className="rounded-full" onClick={() => navigate("/register")} data-testid="register-btn">
+              <Button className="rounded-full sm:hidden" onClick={() => navigate("/login", { state: { from: location.pathname + location.search } })} data-testid="my-account-btn">
+                Mon Compte
+              </Button>
+              <Button className="rounded-full hidden sm:inline-flex" onClick={() => navigate("/register")} data-testid="register-btn">
                 {t("register")}
               </Button>
             </>
