@@ -103,13 +103,17 @@ export function Login() {
   const [error, setError] = useState("");
   const [challenge, setChallenge] = useState(null); // {challenge_id, channel, dev_code}
   const [code, setCode] = useState("");
+  const [needTotp, setNeedTotp] = useState(false);
+  const [totpCode, setTotpCode] = useState("");
 
   const submit = async (e) => {
     e.preventDefault();
     setLoading(true); setError("");
     try {
-      const { data } = await api.post("/auth/login", { email, password });
-      if (data.require_2fa) {
+      const { data } = await api.post("/auth/login", { email, password, totp_code: totpCode || undefined });
+      if (data.require_totp) {
+        setNeedTotp(true);
+      } else if (data.require_2fa) {
         setChallenge(data);
         if (data.dev_code) toast.info(`Code de vérification (démo) : ${data.dev_code}`);
       } else {
@@ -181,6 +185,12 @@ export function Login() {
           <Label htmlFor="password">{t("password")}</Label>
           <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required data-testid="login-password" className="mt-1" />
         </div>
+        {needTotp && (
+          <div>
+            <Label htmlFor="totp">Code de l'application d'authentification</Label>
+            <Input id="totp" inputMode="numeric" maxLength={6} value={totpCode} onChange={(e) => setTotpCode(e.target.value)} required autoFocus data-testid="login-totp" className="mt-1 tracking-[0.4em] text-center text-lg" placeholder="000000" />
+          </div>
+        )}
         {error && <div className="text-sm text-destructive" data-testid="login-error">{error}</div>}
         <Button type="submit" className="w-full rounded-full h-11" disabled={loading} data-testid="login-submit">
           {loading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}{t("login")}

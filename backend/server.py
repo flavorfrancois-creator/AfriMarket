@@ -54,6 +54,7 @@ import wallet_topup
 import ui_prefs
 import hardening
 import rbac_ext
+import totp
 import geo
 import sms_relay
 from supplier_import import normalize_image_url, _root_for_host, SupplierPageError, fetch_supplier_page, validate_supplier_url, download_image, _sniff_image
@@ -90,6 +91,7 @@ class RegisterReq(BaseModel):
 class LoginReq(BaseModel):
     email: EmailStr
     password: str
+    totp_code: Optional[str] = None
 
 
 @api.get("/health")
@@ -498,6 +500,7 @@ def _user_public(user: dict) -> dict:
         "relay_edit_mode": user.get("relay_edit_mode", "NONE"),
         "language": user.get("language") or "fr",
         "ui_preferences": user.get("ui_preferences") or {},
+        "totp_enabled": bool(user.get("totp_enabled")),
         "last_seen": user.get("last_seen"),
         "online": _is_online(user.get("last_seen")),
     }
@@ -660,6 +663,12 @@ async def login(req: LoginReq, request: Request):
         raise HTTPException(status_code=403, detail="Compte en attente de validation par l'administrateur.")
     if (user.get("status") or "ACTIVE") != "ACTIVE":
         raise HTTPException(status_code=403, detail="Compte suspendu ou désactivé. Contactez un administrateur.")
+
+    if user.get("totp_enabled"):
+        if not req.totp_code:
+            return {"require_totp": True}
+        if not totp.check_login(user, req.totp_code):
+            raise HTTPException(status_code=401, detail="Code d'authentification invalide")
 
     settings = await get_settings()
     if requires_2fa(user, settings):
@@ -5627,6 +5636,7 @@ app.include_router(sourcing_admin.router)
 app.include_router(wallet_topup.router)
 app.include_router(ui_prefs.router)
 app.include_router(rbac_ext.router)
+app.include_router(totp.router)
 app.include_router(geo.router)
 app.include_router(sms_relay.router)
 import live

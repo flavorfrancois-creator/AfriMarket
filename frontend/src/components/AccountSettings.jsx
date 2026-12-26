@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge, ACCOUNT_REQ_LABELS } from "@/components/StatusBadge";
-import { KeyRound, Mail, Phone, Trash2 } from "lucide-react";
+import { KeyRound, Mail, Phone, Trash2, ShieldCheck } from "lucide-react";
 
 const Card = ({ icon: Icon, title, sub, children, testid }) => (
   <div className="bg-card border border-border rounded-xl p-5" data-testid={testid}>
@@ -175,6 +175,48 @@ function AddressesCard() {
   );
 }
 
+function TotpCard() {
+  const { user, setUser } = useAuth();
+  const [setup, setSetup] = useState(null);
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (fn) => {
+    setBusy(true);
+    try { await fn(); } catch (e) { toast.error(apiErr(e)); } finally { setBusy(false); }
+  };
+  const start = () => run(async () => { const { data } = await api.post("/me/totp/setup"); setSetup(data); });
+  const enable = () => run(async () => {
+    await api.post("/me/totp/enable", { code });
+    setUser({ ...user, totp_enabled: true }); setSetup(null); setCode(""); toast.success("Authentification par application activée");
+  });
+  const disable = () => run(async () => {
+    await api.post("/me/totp/disable", { code, password });
+    setUser({ ...user, totp_enabled: false }); setCode(""); setPassword(""); toast.success("Authentification par application désactivée");
+  });
+  return (
+    <Card icon={ShieldCheck} title="Application d'authentification (TOTP)" sub="Google Authenticator, Authy… un code à 6 chiffres sera demandé à chaque connexion." testid="totp-card">
+      {user?.totp_enabled ? (
+        <div className="grid sm:grid-cols-3 gap-3 items-end">
+          <div><Label className="text-xs">Mot de passe</Label><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1" data-testid="totp-pwd" /></div>
+          <div><Label className="text-xs">Code actuel</Label><Input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} className="mt-1" data-testid="totp-code" /></div>
+          <Button variant="outline" className="rounded-full" disabled={busy || !code || !password} onClick={disable} data-testid="totp-disable">Désactiver</Button>
+        </div>
+      ) : setup ? (
+        <div className="space-y-3">
+          <p className="text-sm">Ajoutez cette clé dans votre application : <code className="font-mono bg-muted px-1.5 py-0.5 rounded break-all" data-testid="totp-secret">{setup.secret}</code></p>
+          <div className="flex gap-3 items-end max-w-sm">
+            <div className="flex-1"><Label className="text-xs">Code à 6 chiffres</Label><Input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} className="mt-1" data-testid="totp-code" /></div>
+            <Button className="rounded-full" disabled={busy || !code} onClick={enable} data-testid="totp-enable">Activer</Button>
+          </div>
+        </div>
+      ) : (
+        <Button className="rounded-full" disabled={busy} onClick={start} data-testid="totp-start">Configurer</Button>
+      )}
+    </Card>
+  );
+}
+
 export function AccountSettings() {
   const { user } = useAuth();
   return (
@@ -183,6 +225,7 @@ export function AccountSettings() {
       <div className="space-y-5 max-w-3xl">
         <AddressesCard />
         <PasswordCard />
+        <TotpCard />
         {user?.role === "CLIENT" && <><ContactChange kind="email" /><ContactChange kind="phone" /></>}
         <DeletionCard />
       </div>
