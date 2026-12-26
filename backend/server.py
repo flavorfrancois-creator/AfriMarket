@@ -55,6 +55,8 @@ import ui_prefs
 import hardening
 import rbac_ext
 import totp
+import support_ops
+import companies
 from routers import notifications as notifications_router
 import geo
 import sms_relay
@@ -5619,6 +5621,8 @@ app.include_router(wallet_topup.router)
 app.include_router(ui_prefs.router)
 app.include_router(rbac_ext.router)
 app.include_router(totp.router)
+app.include_router(support_ops.router)
+app.include_router(companies.router)
 app.include_router(geo.router)
 app.include_router(sms_relay.router)
 import live

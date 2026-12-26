@@ -39,6 +39,7 @@ import {
 import { AdminLogistics } from "@/components/AdminLogistics";
 import { AdminPricing } from "@/components/AdminPricing";
 import { AdminSourcing } from "@/components/AdminSourcing";
+import { AdminOps } from "@/components/AdminOps";
 import { CountryDisabledBanner } from "@/components/PayApiPicker";
 import { AccountSettings } from "@/components/AccountSettings";
 import { AdminCategories } from "@/components/AdminCategories";
@@ -162,6 +163,7 @@ function App() {
                   <Route path="logistics" element={<AdminLogistics />} />
                   <Route path="pricing" element={<AdminPricing />} />
                   <Route path="sourcing" element={<AdminSourcing />} />
+                  <Route path="ops" element={<AdminOps />} />
                   <Route path="audit" element={<AdminAudit />} />
                   <Route path="categories" element={<AdminCategories />} />
                   <Route path="account-deletions" element={<AdminAccountDeletions />} />
