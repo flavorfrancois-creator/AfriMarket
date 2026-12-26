@@ -8,7 +8,8 @@ RUN yarn install --frozen-lockfile
 COPY . .
 ARG REACT_APP_TILE_URL=""
 ENV REACT_APP_TILE_URL=$REACT_APP_TILE_URL
-RUN yarn build
+ARG SOURCE_COMMIT="unknown"
+RUN yarn build && echo "$SOURCE_COMMIT" > build/version.txt
 
 FROM nginx:1.27-alpine
 
