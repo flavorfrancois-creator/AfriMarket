@@ -55,6 +55,7 @@ import ui_prefs
 import hardening
 import rbac_ext
 import totp
+from routers import notifications as notifications_router
 import geo
 import sms_relay
 from supplier_import import normalize_image_url, _root_for_host, SupplierPageError, fetch_supplier_page, validate_supplier_url, download_image, _sniff_image
@@ -4038,26 +4039,6 @@ async def my_withdrawals(user: dict = Depends(get_current_user)):
     return {"withdrawals": [serialize(w) for w in ws]}
 
 
-# ---------------- Notifications ----------------
-@api.get("/notifications")
-async def get_notifications(user: dict = Depends(get_current_user)):
-    notifs = await db.notifications.find({"user_id": user["id"], "read": {"$ne": True}}).sort("created_at", -1).to_list(100)
-    unread = len(notifs)
-    return {"notifications": [serialize(n) for n in notifs], "unread": unread}
-
-
-@api.put("/notifications/{notif_id}/read")
-async def read_notification(notif_id: str, user: dict = Depends(get_current_user)):
-    await db.notifications.update_one({"id": notif_id, "user_id": user["id"]}, {"$set": {"read": True}})
-    return {"message": "ok"}
-
-
-@api.put("/notifications/read-all")
-async def read_all_notifications(user: dict = Depends(get_current_user)):
-    await db.notifications.update_many({"user_id": user["id"]}, {"$set": {"read": True}})
-    return {"message": "ok"}
-
-
 # ---------------- Merchant stats ----------------
 @api.get("/shops/{shop_id}/stats")
 async def shop_stats(shop_id: str, user: dict = Depends(require_roles("MERCHANT"))):
@@ -5620,6 +5601,7 @@ async def promo_email_run(background_tasks: BackgroundTasks, user: dict = Depend
 
 
 app.include_router(api)
+app.include_router(notifications_router.api)
 app.include_router(logistics.router)
 app.include_router(messaging.router)
 app.include_router(payapis.router)
