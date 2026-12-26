@@ -15,7 +15,7 @@ const STATUS = {
   SOURCED: "Approvisionnées", IN_DELIVERY: "En livraison", DELIVERED: "Livrées", CANCELLED: "Annulées",
 };
 const CANCEL = { CANCELLATION_PENDING: "Annulation en attente", REFUND_PENDING: "Remboursement en attente", REFUNDED: "Remboursée" };
-const KIND = { REFUND_PROBLEM: "Remboursement", FINANCIAL_ANOMALY: "Anomalie financière", DISPUTE: "Litige", SOURCING_PROBLEM: "Approvisionnement" };
+const KIND = { MESSAGING_PROBLEM: "Envoi e-mail/SMS", REFUND_PROBLEM: "Remboursement", FINANCIAL_ANOMALY: "Anomalie financière", DISPUTE: "Litige", SOURCING_PROBLEM: "Approvisionnement" };
 const fmt = (v, cur) => `${Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${cur}`;
 
 function OrderDetail({ id, onClose, onChanged }) {

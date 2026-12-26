@@ -9,9 +9,10 @@ from pymongo.errors import DuplicateKeyError
 from business import notify
 from db import db, new_id, now_iso
 
-KINDS = {"REFUND_PROBLEM", "FINANCIAL_ANOMALY", "DISPUTE", "SOURCING_PROBLEM"}
+KINDS = {"REFUND_PROBLEM", "FINANCIAL_ANOMALY", "DISPUTE", "SOURCING_PROBLEM", "MESSAGING_PROBLEM"}
 TITLES = {"REFUND_PROBLEM": "Problème de remboursement", "FINANCIAL_ANOMALY": "Anomalie financière",
-          "DISPUTE": "Litige commercial", "SOURCING_PROBLEM": "Problème d'approvisionnement"}
+          "DISPUTE": "Litige commercial", "SOURCING_PROBLEM": "Problème d'approvisionnement",
+          "MESSAGING_PROBLEM": "Problème d'envoi (e-mail/SMS)"}
 
 
 async def raise_alert(kind: str, message: str, *, order_id: Optional[str] = None, ref: Optional[str] = None,

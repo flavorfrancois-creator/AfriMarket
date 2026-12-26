@@ -57,8 +57,11 @@ import rbac_ext
 import totp
 import sessions
 import support_ops
+import email_diag
+import admin_alerts
 from routers import notifications as notifications_router
 from routers import private_clients as private_clients_router, kyc as kyc_router, uploads as uploads_router
+from routers.uploads import MAX_UPLOAD
 import geo
 import sms_relay
 from supplier_import import normalize_image_url, _root_for_host, SupplierPageError, fetch_supplier_page, validate_supplier_url, download_image, _sniff_image
@@ -675,7 +678,15 @@ async def login(req: LoginReq, request: Request):
         await db.platform_settings.update_one(
             {"_id": "global"}, {"$set": {"two_factor_delivery_disabled": True}}, upsert=True
         )
-        logger.warning("2FA globally disabled after all configured OTP delivery channels failed")
+        try:
+            diag = await email_diag.diagnose(user.get("country"))
+            failed = [c["check"] + (f" ({c['detail']})" if c["detail"] else "") for c in diag["checks"] if not c["ok"]]
+        except Exception:
+            failed = []
+        logger.warning("2FA globally disabled after all configured OTP delivery channels failed: %s", failed)
+        await admin_alerts.raise_alert(
+            "MESSAGING_PROBLEM", "La 2FA a été désactivée : aucun code n'a pu être envoyé. " + "; ".join(failed),
+            dedupe="2fa-delivery-failure", detail={"failed_checks": failed})
         settings["two_factor_delivery_disabled"] = True
 
     await _record_login(user, request)
@@ -5521,6 +5532,7 @@ app.include_router(rbac_ext.router)
 app.include_router(totp.router)
 app.include_router(sessions.router)
 app.include_router(support_ops.router)
+app.include_router(email_diag.router)
 app.include_router(geo.router)
 app.include_router(sms_relay.router)
 import live
