@@ -34,4 +34,10 @@ Autorisation explicite pour démarrer, en commençant par l'étape 1 (thèmes), 
 ## Statut d'exécution
 - Étape 1 (thèmes) : FAIT — `PUT /api/me/preferences`, `lib/dashboardThemes.js`, sélecteur dans l'en-tête.
 - Étape 2 (sécurité P0) : FAIT — CORS via `CORS_ORIGINS`, en-têtes de sécurité, limite `RATE_LIMIT_PER_MIN` (défaut 120/min/IP) sur auth/paiements/uploads, avertissement mot de passe admin par défaut.
-- Étapes 3 à 9 : NON démarrées (risque élevé : argent, auth, RBAC, découpage de `server.py`) — à faire une par une avec validation.
+- Étape 3 (ledger) : FAIT — `add_wallet_tx(..., idem_key=)` + index unique partiel `wallet_transactions.idem_key`; clés sur paiement/marge/bonus/recette de commande, remboursement, reversement vendeur, débit de retrait (les 2 chemins de retrait partagent `withdrawal-debit:<id>` : plus de double débit possible).
+- Étape 4 (RBAC) : FAIT en additif — `rbac_ext.py` : actions (view/create/edit/delete/export/validate), rôles personnalisés, historique des permissions, dépendance `require(module, action)`. Les routes existantes n'ont PAS été migrées vers `require` (sans opt-in, comportement inchangé) : à faire route par route.
+- Étape 5 (sessions/TOTP) : PARTIEL — TOTP (RFC 6238, secret chiffré) activable dans « Mon compte », exigé à la connexion par e-mail/mot de passe. NON fait : sessions par appareil, JWT court + refresh. Note : la connexion Google ne demande pas le TOTP.
+- Étape 6 (découpage de `server.py`) : PARTIEL — seules les routes notifications sont extraites (`routers/notifications.py`, URLs identiques). Le reste (~5 600 lignes) est à extraire module par module.
+- Étape 7 (espaces manquants) : FAIT — Support (tickets), Incidents de sécurité, état du système (page « Support & exploitation »). L'espace Juridique existe déjà (contenus légaux, Module 7).
+- Étape 8 (multi-entreprise) : PARTIEL — entreprises/agences, rattachement de boutiques, ventes par entreprise (lecture seule). Le cloisonnement des tableaux de bord existants par entreprise n'est PAS appliqué.
+- Étape 9 (retraits Monity) : NON démarrée — la documentation de l'API « envoi d'argent » de Monity World est manquante.

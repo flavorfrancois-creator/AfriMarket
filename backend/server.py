@@ -53,6 +53,11 @@ import sourcing_admin
 import wallet_topup
 import ui_prefs
 import hardening
+import rbac_ext
+import totp
+import support_ops
+import companies
+from routers import notifications as notifications_router
 import geo
 import sms_relay
 from supplier_import import normalize_image_url, _root_for_host, SupplierPageError, fetch_supplier_page, validate_supplier_url, download_image, _sniff_image
@@ -89,6 +94,7 @@ class RegisterReq(BaseModel):
 class LoginReq(BaseModel):
     email: EmailStr
     password: str
+    totp_code: Optional[str] = None
 
 
 @api.get("/health")
@@ -497,6 +503,7 @@ def _user_public(user: dict) -> dict:
         "relay_edit_mode": user.get("relay_edit_mode", "NONE"),
         "language": user.get("language") or "fr",
         "ui_preferences": user.get("ui_preferences") or {},
+        "totp_enabled": bool(user.get("totp_enabled")),
         "last_seen": user.get("last_seen"),
         "online": _is_online(user.get("last_seen")),
     }
@@ -659,6 +666,12 @@ async def login(req: LoginReq, request: Request):
         raise HTTPException(status_code=403, detail="Compte en attente de validation par l'administrateur.")
     if (user.get("status") or "ACTIVE") != "ACTIVE":
         raise HTTPException(status_code=403, detail="Compte suspendu ou désactivé. Contactez un administrateur.")
+
+    if user.get("totp_enabled"):
+        if not req.totp_code:
+            return {"require_totp": True}
+        if not totp.check_login(user, req.totp_code):
+            raise HTTPException(status_code=401, detail="Code d'authentification invalide")
 
     settings = await get_settings()
     if requires_2fa(user, settings):
@@ -3163,7 +3176,8 @@ async def checkout(req: CheckoutReq, user: dict = Depends(get_current_user)):
 
         if wallet_applied > 0:
             await add_wallet_tx(user["id"], "general", wallet_applied, bcur, "WITHDRAWAL",
-                                "WITHDRAWN", f"Paiement commande {order['ref']} avec le solde", shop_id, order["id"])
+                                "WITHDRAWN", f"Paiement commande {order['ref']} avec le solde", shop_id, order["id"],
+                                idem_key=f"order-pay:{order['id']}")
 
         await db.shop_customers.update_one(
             {"shop_id": shop_id, "user_id": user["id"]},
@@ -3179,14 +3193,17 @@ async def checkout(req: CheckoutReq, user: dict = Depends(get_current_user)):
                 await db.users.update_one({"_id": ObjectId(user["id"])}, {"$set": {"is_partner": True}})
             for wallet, amt in margin_accum.items():
                 await add_wallet_tx(user["id"], wallet, round(amt * r, 2), bcur, "PENDING", "PENDING",
-                                    f"Marge revendeur commande {order['ref']}", shop_id, order["id"])
+                                    f"Marge revendeur commande {order['ref']}", shop_id, order["id"],
+                                    idem_key=f"order-margin:{order['id']}:{wallet}")
         else:
             if total_bonus > 0:
                 await add_wallet_tx(user["id"], "bonus_promo", round(total_bonus * r, 2), bcur, "PENDING",
-                                    "PENDING", f"Bonus promotionnel commande {order['ref']}", shop_id, order["id"])
+                                    "PENDING", f"Bonus promotionnel commande {order['ref']}", shop_id, order["id"],
+                                    idem_key=f"order-bonus:{order['id']}")
             for wallet, amt in recette_accum.items():
                 await add_wallet_tx(user["id"], wallet, round(amt * r, 2), bcur, "PENDING", "PENDING",
-                                    f"Recette commande {order['ref']}", shop_id, order["id"])
+                                    f"Recette commande {order['ref']}", shop_id, order["id"],
+                                    idem_key=f"order-revenue:{order['id']}:{wallet}")
 
         await send_message(shop["owner_id"], "merchant_new_order", {"ref": order["ref"], "total": _m(grand_total, shop["currency"]),
                            "customer": order.get("customer_name", "")},
@@ -3354,7 +3371,7 @@ async def _cancel_order(order: dict, actor: dict, new_status: str = "ANNULEE") -
     if refund > 0:
         await add_wallet_tx(claimed["customer_id"], "general", refund, cur, "REFUND", "AVAILABLE",
                             f"Remboursement commande {claimed['ref']} (annulation)", claimed["shop_id"], claimed["id"],
-                            actor["id"])
+                            actor["id"], idem_key=f"order-refund:{claimed['id']}")
     await audit_log(actor, "ORDER_CANCEL", "order", claimed["id"], claimed["status"], f"{new_status} refund {refund} {cur}")
     label = "annulée" if new_status == "ANNULEE" else "rejetée"
     amount_txt = _m(refund, cur)
@@ -3394,7 +3411,8 @@ async def _credit_seller_payout(order: dict, shop: dict):
     net = round(gross - commission, 2)
     owner = shop["owner_id"]
     await add_wallet_tx(owner, "seller_payout", net, order["currency"], "CREDIT", "AVAILABLE",
-                        f"Reversement commande {order['ref']} (net après commission)", order["shop_id"], order["id"])
+                        f"Reversement commande {order['ref']} (net après commission)", order["shop_id"], order["id"],
+                        idem_key=f"order-payout:{order['id']}")
     await db.payouts.insert_one({
         "id": new_id(), "order_id": order["id"], "order_ref": order["ref"], "shop_id": order["shop_id"],
         "shop_name": order.get("shop_name", ""), "merchant_id": owner, "gross": round(gross, 2),
@@ -4023,26 +4041,6 @@ async def my_withdrawals(user: dict = Depends(get_current_user)):
     return {"withdrawals": [serialize(w) for w in ws]}
 
 
-# ---------------- Notifications ----------------
-@api.get("/notifications")
-async def get_notifications(user: dict = Depends(get_current_user)):
-    notifs = await db.notifications.find({"user_id": user["id"], "read": {"$ne": True}}).sort("created_at", -1).to_list(100)
-    unread = len(notifs)
-    return {"notifications": [serialize(n) for n in notifs], "unread": unread}
-
-
-@api.put("/notifications/{notif_id}/read")
-async def read_notification(notif_id: str, user: dict = Depends(get_current_user)):
-    await db.notifications.update_one({"id": notif_id, "user_id": user["id"]}, {"$set": {"read": True}})
-    return {"message": "ok"}
-
-
-@api.put("/notifications/read-all")
-async def read_all_notifications(user: dict = Depends(get_current_user)):
-    await db.notifications.update_many({"user_id": user["id"]}, {"$set": {"read": True}})
-    return {"message": "ok"}
-
-
 # ---------------- Merchant stats ----------------
 @api.get("/shops/{shop_id}/stats")
 async def shop_stats(shop_id: str, user: dict = Depends(require_roles("MERCHANT"))):
@@ -4440,7 +4438,7 @@ async def admin_decide_withdrawal(wid: str, req: WithdrawDecisionReq, request: R
     await db.withdrawal_requests.update_one({"id": wid}, {"$set": upd})
     if status == "TRAITE" and not w.get("debited"):
         await add_wallet_tx(w["user_id"], "general", w["amount"], w["currency"], "WITHDRAWAL",
-                            "WITHDRAWN", f"Retrait traité #{wid[:8]}", actor_id=user["id"])
+                            "WITHDRAWN", f"Retrait traité #{wid[:8]}", actor_id=user["id"], idem_key=f"withdrawal-debit:{wid}")
         await db.withdrawal_requests.update_one({"id": wid}, {"$set": {"debited": True}})
     await audit_log(user, "WITHDRAWAL_DECISION", "withdrawal", wid, w["status"], status, _client_ip(request))
     await send_message(w["user_id"], "client_withdrawal_processed", {"amount": _m(w.get("amount"), w.get("currency")), "status": status},
@@ -4951,7 +4949,8 @@ async def _execute_approval(appr: dict, approver: dict):
         w = await db.withdrawal_requests.find_one({"id": wid})
         if w and not w.get("debited") and w["status"] not in ("TRAITE", "REFUSE", "ANNULE"):
             await add_wallet_tx(w["user_id"], "general", w["amount"], w["currency"], "WITHDRAWAL",
-                                "WITHDRAWN", f"Retrait traité #{wid[:8]} (2e validation)", actor_id=approver["id"])
+                                "WITHDRAWN", f"Retrait traité #{wid[:8]} (2e validation)", actor_id=approver["id"],
+                                idem_key=f"withdrawal-debit:{wid}")
             await db.withdrawal_requests.update_one({"id": wid}, {"$set": {
                 "status": "TRAITE", "debited": True, "double_validated": True,
                 "reference": p.get("reference", "")}})
@@ -5604,6 +5603,7 @@ async def promo_email_run(background_tasks: BackgroundTasks, user: dict = Depend
 
 
 app.include_router(api)
+app.include_router(notifications_router.api)
 app.include_router(logistics.router)
 app.include_router(messaging.router)
 app.include_router(payapis.router)
@@ -5619,6 +5619,10 @@ app.include_router(sourcing_cancellation.router)
 app.include_router(sourcing_admin.router)
 app.include_router(wallet_topup.router)
 app.include_router(ui_prefs.router)
+app.include_router(rbac_ext.router)
+app.include_router(totp.router)
+app.include_router(support_ops.router)
+app.include_router(companies.router)
 app.include_router(geo.router)
 app.include_router(sms_relay.router)
 import live
