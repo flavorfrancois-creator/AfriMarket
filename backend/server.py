@@ -524,7 +524,8 @@ async def _record_login(user: dict, request: Request):
         "created_at": now_iso(),
     })
     await db.users.update_one({"_id": ObjectId(uid)}, {"$set": {"last_seen": now_iso()}})
-    if prev and (prev.get("ip") != ip or prev.get("user_agent") != ua):
+    is_staff_login = user.get("role") in ("ADMIN", "SUPER_ADMIN")
+    if is_staff_login or (prev and (prev.get("ip") != ip or prev.get("user_agent") != ua)):
         await send_message(uid, "auth_new_login", {"ip": ip, "device": ua[:80],
                                                    "date": datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")},
                            ntype="SECURITY")
