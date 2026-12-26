@@ -1343,6 +1343,31 @@ export function AdminGlobalSettings() {
   );
 }
 
+function EmailTest() {
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const run = async () => {
+    setBusy(true);
+    try { setRes((await api.post("/admin/messaging/email-test")).data); }
+    catch (e) { toast.error(apiErr(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="mb-4 bg-card border border-border rounded-xl p-4" data-testid="email-test-card">
+      <div className="flex items-center justify-between gap-3">
+        <div><div className="font-semibold text-sm">Test du service e-mail</div><div className="text-xs text-muted-foreground">Envoie un e-mail de test à votre adresse et affiche l'erreur exacte en cas d'échec.</div></div>
+        <Button onClick={run} disabled={busy} data-testid="email-test-btn">{busy ? "Envoi…" : "Envoyer un e-mail test"}</Button>
+      </div>
+      {res && (
+        <div className="mt-3 text-sm space-y-2" data-testid="email-test-result">
+          <div className={res.sent ? "text-green-600 font-medium" : "text-destructive font-medium"}>{res.sent ? `E-mail envoyé à ${res.to}` : "Échec de l'envoi"}</div>
+          {res.results.map((r, i) => <div key={i}>{r.ok ? "✓" : "✗"} {r.profile}{r.error && ` — ${r.error}`}</div>)}
+          {res.diagnosis.checks.map((c, i) => <div key={i} className={c.ok ? "text-muted-foreground" : "text-destructive"}>{c.ok ? "✓" : "✗"} {c.check}{c.detail && ` (${c.detail})`}</div>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AdminAudit() {
   const [logs, setLogs] = useState(null);
   useEffect(() => { api.get("/admin/audit-logs").then((r) => setLogs(r.data.logs)).catch(() => setLogs([])); }, []);
@@ -1350,6 +1375,7 @@ export function AdminAudit() {
   return (
     <div>
       <PageHeader title="Journal d'audit" subtitle={`${logs.length} entrée(s)`} />
+      <EmailTest />
       {logs.length === 0 ? <EmptyState title="Aucune entrée" /> : (
         <div className="bg-card border border-border rounded-xl overflow-hidden overflow-x-auto">
           <Table>
