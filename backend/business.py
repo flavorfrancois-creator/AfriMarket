@@ -1,4 +1,5 @@
 """Financial & business helper functions (server-side authoritative)."""
+from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -139,7 +140,8 @@ async def process_payment(provider: str, amount: float, currency: str) -> dict:
 
 async def add_wallet_tx(user_id: str, wallet: str, amount: float, currency: str, kind: str,
                         status: str, description: str, shop_id: str = None, order_id: str = None,
-                        actor_id: str = None, extra: dict = None):
+                        actor_id: str = None, extra: dict = None, idem_key: str = None):
+    """Append a wallet movement. With `idem_key` the write is idempotent: a replay returns the first document."""
     doc = {
         **(extra or {}),
         "id": new_id(),
@@ -155,6 +157,13 @@ async def add_wallet_tx(user_id: str, wallet: str, amount: float, currency: str,
         "actor_id": actor_id or user_id,
         "created_at": now_iso(),
     }
+    if idem_key:
+        doc["idem_key"] = idem_key
+        try:
+            await db.wallet_transactions.insert_one(doc)
+        except DuplicateKeyError:
+            return await db.wallet_transactions.find_one({"idem_key": idem_key})
+        return doc
     await db.wallet_transactions.insert_one(doc)
     return doc
 

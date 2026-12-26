@@ -88,4 +88,5 @@ async def setup_ledger():
     await db.ledger_entries.create_index("idempotency_key", unique=True)
     await db.ledger_entries.create_index([("user_id", 1), ("created_at", -1)])
     await db.ledger_entries.create_index("order_id")
+    await db.wallet_transactions.create_index("idem_key", unique=True, partialFilterExpression={"idem_key": {"$type": "string"}})
     await db.wallet_transactions.create_index("ledger_id", unique=True, partialFilterExpression={"ledger_id": {"$type": "string"}})

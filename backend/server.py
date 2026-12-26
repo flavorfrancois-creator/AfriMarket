@@ -3163,7 +3163,8 @@ async def checkout(req: CheckoutReq, user: dict = Depends(get_current_user)):
 
         if wallet_applied > 0:
             await add_wallet_tx(user["id"], "general", wallet_applied, bcur, "WITHDRAWAL",
-                                "WITHDRAWN", f"Paiement commande {order['ref']} avec le solde", shop_id, order["id"])
+                                "WITHDRAWN", f"Paiement commande {order['ref']} avec le solde", shop_id, order["id"],
+                                idem_key=f"order-pay:{order['id']}")
 
         await db.shop_customers.update_one(
             {"shop_id": shop_id, "user_id": user["id"]},
@@ -3179,14 +3180,17 @@ async def checkout(req: CheckoutReq, user: dict = Depends(get_current_user)):
                 await db.users.update_one({"_id": ObjectId(user["id"])}, {"$set": {"is_partner": True}})
             for wallet, amt in margin_accum.items():
                 await add_wallet_tx(user["id"], wallet, round(amt * r, 2), bcur, "PENDING", "PENDING",
-                                    f"Marge revendeur commande {order['ref']}", shop_id, order["id"])
+                                    f"Marge revendeur commande {order['ref']}", shop_id, order["id"],
+                                    idem_key=f"order-margin:{order['id']}:{wallet}")
         else:
             if total_bonus > 0:
                 await add_wallet_tx(user["id"], "bonus_promo", round(total_bonus * r, 2), bcur, "PENDING",
-                                    "PENDING", f"Bonus promotionnel commande {order['ref']}", shop_id, order["id"])
+                                    "PENDING", f"Bonus promotionnel commande {order['ref']}", shop_id, order["id"],
+                                    idem_key=f"order-bonus:{order['id']}")
             for wallet, amt in recette_accum.items():
                 await add_wallet_tx(user["id"], wallet, round(amt * r, 2), bcur, "PENDING", "PENDING",
-                                    f"Recette commande {order['ref']}", shop_id, order["id"])
+                                    f"Recette commande {order['ref']}", shop_id, order["id"],
+                                    idem_key=f"order-revenue:{order['id']}:{wallet}")
 
         await send_message(shop["owner_id"], "merchant_new_order", {"ref": order["ref"], "total": _m(grand_total, shop["currency"]),
                            "customer": order.get("customer_name", "")},
@@ -3354,7 +3358,7 @@ async def _cancel_order(order: dict, actor: dict, new_status: str = "ANNULEE") -
     if refund > 0:
         await add_wallet_tx(claimed["customer_id"], "general", refund, cur, "REFUND", "AVAILABLE",
                             f"Remboursement commande {claimed['ref']} (annulation)", claimed["shop_id"], claimed["id"],
-                            actor["id"])
+                            actor["id"], idem_key=f"order-refund:{claimed['id']}")
     await audit_log(actor, "ORDER_CANCEL", "order", claimed["id"], claimed["status"], f"{new_status} refund {refund} {cur}")
     label = "annulée" if new_status == "ANNULEE" else "rejetée"
     amount_txt = _m(refund, cur)
@@ -3394,7 +3398,8 @@ async def _credit_seller_payout(order: dict, shop: dict):
     net = round(gross - commission, 2)
     owner = shop["owner_id"]
     await add_wallet_tx(owner, "seller_payout", net, order["currency"], "CREDIT", "AVAILABLE",
-                        f"Reversement commande {order['ref']} (net après commission)", order["shop_id"], order["id"])
+                        f"Reversement commande {order['ref']} (net après commission)", order["shop_id"], order["id"],
+                        idem_key=f"order-payout:{order['id']}")
     await db.payouts.insert_one({
         "id": new_id(), "order_id": order["id"], "order_ref": order["ref"], "shop_id": order["shop_id"],
         "shop_name": order.get("shop_name", ""), "merchant_id": owner, "gross": round(gross, 2),
@@ -4440,7 +4445,7 @@ async def admin_decide_withdrawal(wid: str, req: WithdrawDecisionReq, request: R
     await db.withdrawal_requests.update_one({"id": wid}, {"$set": upd})
     if status == "TRAITE" and not w.get("debited"):
         await add_wallet_tx(w["user_id"], "general", w["amount"], w["currency"], "WITHDRAWAL",
-                            "WITHDRAWN", f"Retrait traité #{wid[:8]}", actor_id=user["id"])
+                            "WITHDRAWN", f"Retrait traité #{wid[:8]}", actor_id=user["id"], idem_key=f"withdrawal-debit:{wid}")
         await db.withdrawal_requests.update_one({"id": wid}, {"$set": {"debited": True}})
     await audit_log(user, "WITHDRAWAL_DECISION", "withdrawal", wid, w["status"], status, _client_ip(request))
     await send_message(w["user_id"], "client_withdrawal_processed", {"amount": _m(w.get("amount"), w.get("currency")), "status": status},
@@ -4951,7 +4956,8 @@ async def _execute_approval(appr: dict, approver: dict):
         w = await db.withdrawal_requests.find_one({"id": wid})
         if w and not w.get("debited") and w["status"] not in ("TRAITE", "REFUSE", "ANNULE"):
             await add_wallet_tx(w["user_id"], "general", w["amount"], w["currency"], "WITHDRAWAL",
-                                "WITHDRAWN", f"Retrait traité #{wid[:8]} (2e validation)", actor_id=approver["id"])
+                                "WITHDRAWN", f"Retrait traité #{wid[:8]} (2e validation)", actor_id=approver["id"],
+                                idem_key=f"withdrawal-debit:{wid}")
             await db.withdrawal_requests.update_one({"id": wid}, {"$set": {
                 "status": "TRAITE", "debited": True, "double_validated": True,
                 "reference": p.get("reference", "")}})
