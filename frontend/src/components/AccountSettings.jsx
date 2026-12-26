@@ -217,6 +217,24 @@ function TotpCard() {
   );
 }
 
+function SessionsCard() {
+  const [rows, setRows] = useState(null);
+  const load = () => api.get("/me/sessions").then((r) => setRows(r.data)).catch(() => setRows([]));
+  useEffect(() => { load(); }, []);
+  const act = async (fn) => { try { await fn(); load(); } catch (e) { toast.error(apiErr(e)); } };
+  return (
+    <Card icon={KeyRound} title="Appareils connectés" sub="Révoquez une session que vous ne reconnaissez pas." testid="sessions-card">
+      {(rows || []).map((r) => (
+        <div key={r.sid} className="flex items-center justify-between gap-3 border-b border-border/50 py-2 text-sm">
+          <div className="min-w-0"><div className="truncate">{r.user_agent || "Appareil inconnu"}{r.current && " (cet appareil)"}</div><div className="text-xs text-muted-foreground">{r.ip} · {new Date(r.last_seen).toLocaleString("fr-FR")}</div></div>
+          {!r.current && <Button size="sm" variant="outline" onClick={() => act(() => api.delete(`/me/sessions/${r.sid}`))}>Révoquer</Button>}
+        </div>
+      ))}
+      {rows && rows.length > 1 && <Button className="mt-3 rounded-full" variant="outline" onClick={() => act(() => api.post("/me/sessions/revoke-others"))} data-testid="sessions-revoke-others">Déconnecter les autres appareils</Button>}
+    </Card>
+  );
+}
+
 export function AccountSettings() {
   const { user } = useAuth();
   return (
@@ -226,6 +244,7 @@ export function AccountSettings() {
         <AddressesCard />
         <PasswordCard />
         <TotpCard />
+        <SessionsCard />
         {user?.role === "CLIENT" && <><ContactChange kind="email" /><ContactChange kind="phone" /></>}
         <DeletionCard />
       </div>

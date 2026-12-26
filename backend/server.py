@@ -55,9 +55,10 @@ import ui_prefs
 import hardening
 import rbac_ext
 import totp
+import sessions
 import support_ops
-import companies
 from routers import notifications as notifications_router
+from routers import private_clients as private_clients_router, kyc as kyc_router, uploads as uploads_router
 import geo
 import sms_relay
 from supplier_import import normalize_image_url, _root_for_host, SupplierPageError, fetch_supplier_page, validate_supplier_url, download_image, _sniff_image
@@ -271,14 +272,6 @@ class DailyOfferDecisionReq(BaseModel):
     fixed_price: Optional[float] = None
 
 
-class KycReq(BaseModel):
-    doc_type: str
-    doc_number: str
-    expiry_date: Optional[str] = ""
-    issuing_country: str
-    file_data: Optional[str] = ""
-
-
 class ProductReq(BaseModel):
     name: str
     short_description: Optional[str] = ""
@@ -429,13 +422,6 @@ class CoefficientsReq(BaseModel):
     partner: float = 0.5
     professional: float = 0.5
     enterprise: float = 0.5
-
-
-class PrivateClientReq(BaseModel):
-    name: str
-    phone: Optional[str] = ""
-    city: Optional[str] = ""
-    address: Optional[str] = ""
 
 
 class AddressReq(BaseModel):
@@ -1468,36 +1454,6 @@ async def get_shop(shop_id: str):
     return {"shop": _public_shop(shop)}
 
 
-# ---------------- KYC ----------------
-@api.post("/kyc")
-async def submit_kyc(req: KycReq, user: dict = Depends(require_roles("MERCHANT"))):
-    settings = await get_settings()
-    if not settings.get("kyc_enabled", True):
-        raise HTTPException(status_code=403, detail="La vérification KYC est désactivée par l’administration.")
-    doc = {
-        "id": new_id(), "user_id": user["id"], "user_name": user["name"],
-        **req.model_dump(), "status": "EN_ATTENTE", "created_at": now_iso(),
-    }
-    await db.merchant_verifications.replace_one({"user_id": user["id"]}, doc, upsert=True)
-    await db.users.update_one({"_id": ObjectId(user["id"])}, {"$set": {"kyc_status": "EN_ATTENTE"}})
-    await audit_log(user, "SUBMIT_KYC", "kyc", doc["id"], None, req.doc_type)
-    return {"message": "Document soumis pour vérification"}
-
-
-@api.get("/kyc/mine")
-async def my_kyc(user: dict = Depends(require_roles("MERCHANT"))):
-    profiles = user.get("profiles") or [user.get("role")]
-    if "MERCHANT" not in profiles:
-        raise HTTPException(status_code=403, detail="La vérification KYC est réservée aux comptes commerçants.")
-    settings = await get_settings()
-    kyc = await db.merchant_verifications.find_one({"user_id": user["id"]})
-    if kyc:
-        k = serialize(kyc)
-        k.pop("file_data", None)
-        return {"kyc": k, "enabled": bool(settings.get("kyc_enabled", True))}
-    return {"kyc": None, "enabled": bool(settings.get("kyc_enabled", True))}
-
-
 # ---------------- Products ----------------
 def _normalize_variants(variants):
     """Assign ids and coerce numeric fields for product variants."""
@@ -2123,47 +2079,6 @@ async def get_product(product_id: str, request: Request, for_client: bool = Fals
         return {"product": item}
     ctype = await viewer_ctype(product["shop_id"], user, cache)
     return {"product": _public_product(product, ctype)}
-
-
-# ---------------- Uploads & file serving (P1) ----------------
-ALLOWED_IMG = {"image/jpeg", "image/png", "image/webp", "image/gif"}
-MAX_UPLOAD = 6 * 1024 * 1024  # 6 MB
-
-
-@api.post("/upload/image")
-async def upload_image(file: UploadFile = File(...), user: dict = Depends(get_current_user)):
-    data = await file.read()
-    if len(data) > MAX_UPLOAD:
-        raise HTTPException(status_code=413, detail="Image trop lourde (max 6 Mo)")
-    ct = file.content_type or ""
-    if ct not in ALLOWED_IMG:
-        raise HTTPException(status_code=400, detail="Format non supporté (JPEG, PNG, WEBP, GIF)")
-    ext = (file.filename.rsplit(".", 1)[-1] if "." in (file.filename or "") else "jpg").lower()
-    path = f"{storage.APP_NAME}/uploads/{user['id']}/{new_id()}.{ext}"
-    try:
-        result = storage.put_object(path, data, ct)
-    except Exception as e:
-        logger.error(f"upload failed: {e}")
-        raise HTTPException(status_code=502, detail="Échec de l'upload de l'image")
-    await db.files.insert_one({
-        "id": new_id(), "storage_path": result["path"], "original_filename": file.filename,
-        "content_type": ct, "size": result.get("size", len(data)), "owner_id": user["id"],
-        "is_deleted": False, "created_at": now_iso(),
-    })
-    return {"url": f"/api/files/{result['path']}", "path": result["path"], "size": result.get("size", len(data))}
-
-
-@api.get("/files/{path:path}")
-async def serve_file(path: str):
-    record = await db.files.find_one({"storage_path": path, "is_deleted": False})
-    if not record:
-        raise HTTPException(status_code=404, detail="Fichier introuvable")
-    try:
-        content, ct = storage.get_object(path)
-    except Exception:
-        raise HTTPException(status_code=404, detail="Fichier introuvable")
-    return Response(content=content, media_type=record.get("content_type") or ct,
-                    headers={"Cache-Control": "public, max-age=86400"})
 
 
 # ---------------- CSV/Excel product import (P1) ----------------
@@ -4575,26 +4490,6 @@ async def order_label_pdf(order_id: str, user: dict = Depends(get_current_user))
                              headers={"Content-Disposition": f'attachment; filename="Etiquette-{order["ref"]}.pdf"'})
 
 
-# ---------------- Private clients (carnet) ----------------
-@api.get("/private-clients")
-async def list_private_clients(user: dict = Depends(get_current_user)):
-    clients = await db.private_clients.find({"owner_id": user["id"]}).sort("created_at", -1).to_list(300)
-    return {"clients": [serialize(c) for c in clients]}
-
-
-@api.post("/private-clients")
-async def create_private_client(req: PrivateClientReq, user: dict = Depends(get_current_user)):
-    doc = {"id": new_id(), "owner_id": user["id"], **req.model_dump(), "created_at": now_iso()}
-    await db.private_clients.insert_one(doc)
-    return {"client": serialize(doc)}
-
-
-@api.delete("/private-clients/{cid}")
-async def delete_private_client(cid: str, user: dict = Depends(get_current_user)):
-    await db.private_clients.delete_one({"id": cid, "owner_id": user["id"]})
-    return {"message": "Client supprimé"}
-
-
 # ---------------- Order receipt scan / shipping label ----------------
 @api.post("/orders/{order_id}/confirm-receipt")
 async def confirm_receipt(order_id: str, req: ConfirmReceiptReq, user: dict = Depends(get_current_user)):
@@ -5604,6 +5499,9 @@ async def promo_email_run(background_tasks: BackgroundTasks, user: dict = Depend
 
 app.include_router(api)
 app.include_router(notifications_router.api)
+app.include_router(private_clients_router.api)
+app.include_router(kyc_router.api)
+app.include_router(uploads_router.api)
 app.include_router(logistics.router)
 app.include_router(messaging.router)
 app.include_router(payapis.router)
@@ -5621,8 +5519,8 @@ app.include_router(wallet_topup.router)
 app.include_router(ui_prefs.router)
 app.include_router(rbac_ext.router)
 app.include_router(totp.router)
+app.include_router(sessions.router)
 app.include_router(support_ops.router)
-app.include_router(companies.router)
 app.include_router(geo.router)
 app.include_router(sms_relay.router)
 import live
@@ -5646,6 +5544,8 @@ hardening.install(app)
 
 @app.on_event("startup")
 async def startup():
+    await db.user_sessions.create_index("sid", unique=True)
+    await db.user_sessions.create_index("user_id")
     await sourcing_points.setup_sourcing()
     await sourcing_offers.setup_offers()
     await pricing_admin.setup_pricing()
