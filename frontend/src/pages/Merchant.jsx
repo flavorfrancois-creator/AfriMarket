@@ -411,6 +411,7 @@ const emptyProduct = {
   shipping_fee: 0, weight: 0, dimensions: "", sku: "", variants: [],
   origin_country: "", origin_city: "", purchase_price: "", available: true, stock_is_approx: false, lead_time_days: "",
   weight_unit: "kg", length: "", width: "", height: "", dim_unit: "cm",
+  transit_address_id: "", transit_condition: "", transit_name: "",
   promo: { enabled: false, promo_price: 0, promo_qty: 0, promo_sold: 0 },
 };
 
@@ -543,6 +544,8 @@ function ProductForm({ initial, onSaved, shop }) {
   const hasVariants = (f.variants || []).length > 0;
   const [countries, setCountries] = useState([]);
   useEffect(() => { api.get("/config/countries").then((r) => setCountries(r.data.countries)).catch(() => {}); }, []);
+  const [myAddresses, setMyAddresses] = useState([]);
+  useEffect(() => { api.get("/me/addresses").then((r) => setMyAddresses(r.data.addresses || [])).catch(() => {}); }, []);
   const norm = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
   const originCountry = f.origin_country || shop?.country || "";
   const originCity = f.origin_country ? f.origin_city : (f.origin_city || shop?.city || "");
@@ -555,7 +558,13 @@ function ProductForm({ initial, onSaved, shop }) {
     if (f.origin_country && norm(f.origin_country) === norm(shop?.country) && !norm(f.origin_city)) {
       toast.error("Indiquez la ville d'origine du produit."); return;
     }
+    if (originType === "INTERNATIONAL" && (!f.transit_address_id || !f.transit_condition || !(f.transit_name || "").trim())) {
+      toast.error("Produit international : choisissez l'adresse de transit, l'état du produit et le nom du transit."); return;
+    }
     const payload = { ...f,
+      transit_address_id: originType === "INTERNATIONAL" ? f.transit_address_id : null,
+      transit_condition: originType === "INTERNATIONAL" ? f.transit_condition : null,
+      transit_name: originType === "INTERNATIONAL" ? f.transit_name : null,
       origin_country: f.origin_country || null, origin_city: f.origin_city || null,
       purchase_price: optNum(f.purchase_price), lead_time_days: optNum(f.lead_time_days),
       length: optNum(f.length), width: optNum(f.width), height: optNum(f.height), stock: Number(f.stock), alert_threshold: Number(f.alert_threshold),
@@ -601,6 +610,26 @@ function ProductForm({ initial, onSaved, shop }) {
           <div><Label className="text-xs">Ville d'origine</Label><Input className="mt-1" value={originCity} onChange={(e) => setF((x) => ({ ...x, origin_country: x.origin_country || originCountry, origin_city: e.target.value }))} data-testid="prod-origin-city" /></div>
         </div>
         <div className="text-xs" data-testid="prod-origin-type">Type : <b>{originType ? ORIGIN_LABEL[originType] : "à préciser"}</b> <span className="text-muted-foreground">(calculé selon la ville et le pays de la boutique)</span></div>
+        {originType === "INTERNATIONAL" && (
+          <div className="rounded-lg border border-dashed border-primary/40 p-3 space-y-3" data-testid="transit-section">
+            <div className="text-xs font-semibold">Transit (visible par vous seul — le client voit uniquement « International »)</div>
+            <div><Label className="text-xs">Adresse de transit</Label>
+              <Select value={f.transit_address_id || ""} onValueChange={(v) => upd("transit_address_id", v)}>
+                <SelectTrigger className="mt-1" data-testid="prod-transit-address"><SelectValue placeholder={myAddresses.length ? "Choisir dans mes adresses" : "Ajoutez d'abord une adresse dans Mon compte"} /></SelectTrigger>
+                <SelectContent>{myAddresses.map((a) => <SelectItem key={a.id} value={a.id}>{[a.label, a.address, a.city, a.country].filter(Boolean).join(" — ")}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div><Label className="text-xs">État du produit</Label>
+                <Select value={f.transit_condition || ""} onValueChange={(v) => upd("transit_condition", v)}>
+                  <SelectTrigger className="mt-1" data-testid="prod-transit-condition"><SelectValue placeholder="État" /></SelectTrigger>
+                  <SelectContent>{["Neuf", "Occasion", "Reconditionné"].map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div><Label className="text-xs">Nom du transit</Label><Input className="mt-1" value={f.transit_name || ""} onChange={(e) => upd("transit_name", e.target.value)} data-testid="prod-transit-name" /></div>
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <div><Label className="text-xs">Prix d'achat ({shop?.currency}) — privé</Label><Input type="number" className="mt-1" value={f.purchase_price ?? ""} onChange={(e) => upd("purchase_price", e.target.value)} /></div>
           <div><Label className="text-xs">Délai d'approvisionnement (jours)</Label><Input type="number" className="mt-1" value={f.lead_time_days ?? ""} onChange={(e) => upd("lead_time_days", e.target.value)} /></div>
