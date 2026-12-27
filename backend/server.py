@@ -311,6 +311,10 @@ class ProductReq(BaseModel):
     width: Optional[float] = None
     height: Optional[float] = None
     dim_unit: Optional[str] = "cm"
+    # International products only: merchant-private transit details (never shown to customers).
+    transit_address_id: Optional[str] = None
+    transit_condition: Optional[str] = None
+    transit_name: Optional[str] = None
 
 
 class SupplierImportReq(BaseModel):
@@ -1491,11 +1495,25 @@ def _normalize_variants(variants):
     return out
 
 
-def _provenance_fields(data: dict, shop: dict) -> dict:
+TRANSIT_PRIVATE = ("transit", "transit_address_id", "transit_condition", "transit_name")
+
+
+def _provenance_fields(data: dict, shop: dict, user: dict) -> dict:
     try:
-        return geo_rules.build_provenance(data, shop)
+        prov = geo_rules.build_provenance(data, shop)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    if prov["origin_type"] != "INTERNATIONAL":
+        return {**prov, "transit": None, "transit_address_id": None, "transit_condition": None, "transit_name": None}
+    cond = (data.get("transit_condition") or "").strip()
+    name = (data.get("transit_name") or "").strip()
+    addr = next((a for a in user.get(_addr_field(user), []) if a.get("id") == data.get("transit_address_id")), None)
+    if not addr or not cond or not name:
+        raise HTTPException(status_code=400, detail="Produit international : choisissez une adresse de transit, l'état du produit et le nom du transit.")
+    snap = {"address_id": addr["id"], "address": addr.get("address"), "city": addr.get("city"),
+            "country": addr.get("country"), "condition": cond[:100], "name": name[:120]}
+    return {**prov, "transit": snap, "transit_address_id": addr["id"], "transit_condition": snap["condition"],
+            "transit_name": snap["name"]}
 
 
 @api.post("/products")
@@ -1519,7 +1537,7 @@ async def create_product(req: ProductReq, user: dict = Depends(require_roles("ME
         if used + new_bytes > storage_quota_mb * 1024 * 1024:
             raise HTTPException(status_code=403, detail=f"Quota de stockage atteint ({storage_quota_mb} Mo). Réduisez le poids des images ou contactez l'administrateur.")
     data = req.model_dump()
-    data.update(_provenance_fields(data, shop))
+    data.update(_provenance_fields(data, shop, user))
     data["sku"] = data.get("sku") or gen_sku()
     data["variants"] = _normalize_variants(data.get("variants"))
     if data["variants"]:
@@ -1576,7 +1594,7 @@ async def update_product(product_id: str, req: ProductReq, user: dict = Depends(
         if used_excl + new_bytes > storage_quota_mb * 1024 * 1024:
             raise HTTPException(status_code=403, detail=f"Quota de stockage atteint ({storage_quota_mb} Mo). Réduisez le poids des images.")
     upd = req.model_dump()
-    upd.update(_provenance_fields(upd, shop))
+    upd.update(_provenance_fields(upd, shop, user))
     upd["variants"] = _normalize_variants(upd.get("variants"))
     if upd["variants"]:
         upd["stock"] = sum(v["stock"] for v in upd["variants"])
@@ -1701,8 +1719,10 @@ def _public_product(product: dict, ctype: str) -> dict:
     # The approved document remains the only customer-visible version.
     for k in ("pending_update", "pending_update_at", "pending_update_reason"):
         p.pop(k, None)
-    for k in ("price_partner", "price_pro", "price_enterprise", "purchase_price"):
+    for k in ("price_partner", "price_pro", "price_enterprise", "purchase_price") + TRANSIT_PRIVATE:
         p.pop(k, None)
+    if product.get("origin_type") == "INTERNATIONAL":
+        p["origin_label"] = "International"
     offer = product.get("daily_offer") or {}
     p.pop("daily_offer", None)
     p.pop("daily_offer_last_proposed_at", None)

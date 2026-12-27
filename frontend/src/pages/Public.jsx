@@ -293,6 +293,7 @@ export function ProductDetail() {
         {preview && <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="pending-product-preview">Aperçu administrateur — cette version n’est pas encore en ligne.</div>}
         <Link to={`/shops/${p.shop_id}`} className="text-sm text-primary flex items-center gap-1 mb-2"><Store className="w-4 h-4" />{p.shop_name}</Link>
         <h1 className="text-2xl md:text-3xl font-display font-extrabold">{p.name}</h1>
+        {p.origin_label && <span className="inline-block mt-2 text-xs font-semibold bg-accent text-accent-foreground rounded-full px-3 py-1" data-testid="detail-origin-label">{p.origin_label}</span>}
         {p.short_description && <p className="text-muted-foreground mt-2">{p.short_description}</p>}
 
         <div className="mt-5 flex items-end gap-3">
