@@ -85,20 +85,17 @@ async def get_config(product_id: str) -> Optional[dict]:
 
 
 def prepare(origin_type: str, modes, ultrafast_fee, existing: Optional[dict]) -> Optional[dict]:
-    """Valide les champs de livraison reçus avec le produit. None = rien à enregistrer."""
-    local = origin_type != "INTERNATIONAL"
+    """Valide les champs de livraison reçus avec le produit. None = rien à enregistrer.
+    Le tarif UltraFast est facultatif : sans tarif, l'option n'est pas proposée.
+    Quand la liste de modes est envoyée (formulaire complet), le tarif reçu remplace l'ancien (vide = retiré)."""
     if modes is None and ultrafast_fee is None:
-        if local and not existing:
-            raise HTTPException(status_code=400, detail="UltraFast Delivery est obligatoire pour un produit local : indiquez son tarif.")
         return None
-    final_modes = validate_modes(modes if modes is not None else (existing or {}).get("modes", []))
-    fee = ultrafast_fee if ultrafast_fee is not None else (existing or {}).get("ultrafast_fee")
-    if fee is None or fee == "":
-        if local:
-            raise HTTPException(status_code=400, detail="UltraFast Delivery est obligatoire pour un produit local : indiquez son tarif.")
-        fee = None
-    else:
-        fee = _amount(fee, "Tarif UltraFast Delivery")
+    full = modes is not None
+    final_modes = validate_modes(modes if full else (existing or {}).get("modes", []))
+    fee = ultrafast_fee if (full or ultrafast_fee is not None) else (existing or {}).get("ultrafast_fee")
+    fee = None if fee is None or fee == "" else _amount(fee, "Tarif UltraFast Delivery")
+    if not final_modes and fee is None and not existing:
+        return None
     return {"modes": final_modes, "ultrafast_fee": fee}
 
 
@@ -133,7 +130,9 @@ async def build_options(product: dict, shop: dict, dest: str, cfg: Optional[dict
         return {"applicable": False, "options": []}
     cfg = cfg if cfg is not None else await get_config(product["id"])
     pid = product["id"]
-    if not cfg:
+    if cfg:
+        cfg_has_option = bool(cfg.get("ultrafast_fee") is not None or cfg.get("modes"))
+    if not cfg or not cfg_has_option:
         fee = max(0.0, float(product.get("shipping_fee") or 0))
         return {"applicable": True, "legacy": True, "options": [
             {"id": option_id(pid, "LEGACY"), "key": "LEGACY", "kind": "CLASSIC", "label": CLIENT_CLASSIC_LABEL,
@@ -163,6 +162,12 @@ async def build_options(product: dict, shop: dict, dest: str, cfg: Optional[dict
                         "help": HELP[ULTRA], "fee": float(cfg["ultrafast_fee"]), "per_unit": False,
                         "delay": DEFAULT_DELAY[ULTRA], "tariff_fee": float(cfg["ultrafast_fee"]),
                         "tariff_currency": shop["currency"]})
+    if not options:  # rien de proposable (tarifs admin non configurés) : ancien calcul, le produit reste achetable
+        fee = max(0.0, float(product.get("shipping_fee") or 0))
+        options.append({"id": option_id(pid, "LEGACY"), "key": "LEGACY", "kind": "CLASSIC", "label": CLIENT_CLASSIC_LABEL,
+                        "fee": fee, "per_unit": True, "delay": DEFAULT_DELAY["CLASSIC"], "tariff_fee": fee,
+                        "tariff_currency": shop.get("currency", "")})
+        return {"applicable": True, "legacy": True, "options": options}
     return {"applicable": True, "legacy": False, "options": options}
 
 

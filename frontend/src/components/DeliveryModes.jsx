@@ -104,8 +104,9 @@ export function DeliveryModesPicker({ modes, ultrafastFee, onModes, onFee, curre
         <b>Fast Delivery</b> (livraison sous 24 h) : proposé automatiquement lorsque le service est activé par l'administrateur dans votre pays (tarif fixé par l'administrateur).
       </div>
       <div>
-        <Label className="text-xs">UltraFast Delivery — livraison immédiate (obligatoire) — tarif en {currency}</Label>
-        <Input type="number" min="0" value={ultrafastFee ?? ""} onChange={(e) => onFee(e.target.value)} className="mt-1" data-testid="ultrafast-fee" required={required} />
+        <Label className="text-xs">UltraFast Delivery — livraison immédiate (facultatif) — tarif en {currency}</Label>
+        <Input type="number" min="0" value={ultrafastFee ?? ""} onChange={(e) => onFee(e.target.value)} className="mt-1" data-testid="ultrafast-fee" placeholder="Laisser vide = non proposé" />
+        <div className="text-[11px] text-muted-foreground mt-1">Sans tarif, UltraFast Delivery n'apparaît pas pour ce produit. Un tarif saisi est proposé aux clients dès l'enregistrement.</div>
       </div>
     </div>
   );
@@ -170,7 +171,7 @@ export function AdminDeliveryTariffs() {
               <div className="text-sm font-medium">{r.label}</div>
               <div className="text-xs text-muted-foreground">{r.owner}</div>
               {r.locked ? (
-                <div className="col-span-2 md:col-span-4 text-xs text-muted-foreground">Tarif défini par le vendeur pour chaque produit (obligatoire pour les produits locaux) — indépendant de cette configuration.</div>
+                <div className="col-span-2 md:col-span-4 text-xs text-muted-foreground">Tarif défini par le vendeur pour chaque produit (facultatif ; absent de la fiche produit s'il n'est pas défini) — indépendant de cette configuration.</div>
               ) : (
                 <>
                   <Input type="number" min="0" value={r.fee} onChange={(e) => upd(r.mode_id, "fee", e.target.value)} data-testid={`tariff-fee-${r.mode_id}`} />

@@ -72,21 +72,24 @@ def test_can_carry_only_same_or_next():
 
 
 # ---- configuration produit ----
-def test_ultrafast_mandatory_for_local_products():
-    with pytest.raises(HTTPException):
-        dm.prepare("LOCAL", ["TAXI"], None, None)
-    with pytest.raises(HTTPException):
-        dm.prepare("EXTERNAL", None, None, None)
+def test_ultrafast_is_optional_and_validated():
     with pytest.raises(HTTPException):
         dm.prepare("LOCAL", ["TAXI"], -5, None)
+    assert dm.prepare("LOCAL", ["TAXI"], None, None) == {"modes": ["TAXI"], "ultrafast_fee": None}
     assert dm.prepare("LOCAL", ["TAXI"], 2500, None) == {"modes": ["TAXI"], "ultrafast_fee": 2500.0}
-    assert dm.prepare("INTERNATIONAL", None, None, None) is None
+    assert dm.prepare("LOCAL", [], None, None) is None
 
 
-def test_update_keeps_existing_fee_when_only_modes_sent():
+def test_update_semantics():
     existing = {"modes": ["MOTO"], "ultrafast_fee": 900}
-    assert dm.prepare("LOCAL", ["TAXI"], None, existing) == {"modes": ["TAXI"], "ultrafast_fee": 900.0}
+    assert dm.prepare("LOCAL", ["TAXI"], None, existing) == {"modes": ["TAXI"], "ultrafast_fee": None}  # retiré
+    assert dm.prepare("LOCAL", None, 1200, existing) == {"modes": ["MOTO"], "ultrafast_fee": 1200.0}
     assert dm.prepare("LOCAL", None, None, existing) is None
+
+
+def test_ultrafast_hidden_when_not_defined(monkeypatch):
+    monkeypatch.setattr(dm, "db", fake_db(tariffs=[tariff("TAXI", 2000)], configs=[{"product_id": "p1", "modes": ["TAXI"], "ultrafast_fee": None}]))
+    assert [o["kind"] for o in run(dm.build_options(PROD, SHOP, "Sénégal"))["options"]] == ["CLASSIC"]
 
 
 # ---- options client ----
@@ -109,6 +112,8 @@ def test_inactive_or_missing_tariffs_are_not_offered(monkeypatch):
         configs=[{"product_id": "p1", "modes": ["TAXI", "FOURGONNETTE"], "ultrafast_fee": 100}]))
     out = run(dm.build_options(PROD, SHOP, "Sénégal"))
     assert [o["kind"] for o in out["options"]] == ["ULTRAFAST"]
+    monkeypatch.setattr(dm, "db", fake_db(configs=[{"product_id": "p1", "modes": ["TAXI"], "ultrafast_fee": None}]))
+    assert run(dm.build_options(PROD, SHOP, "Sénégal"))["legacy"]  # rien de proposable : ancien calcul
 
 
 def test_other_country_tariff_never_used(monkeypatch):

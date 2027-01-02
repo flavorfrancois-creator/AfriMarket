@@ -566,13 +566,13 @@ function ProductForm({ initial, onSaved, shop }) {
     if (originType !== "INTERNATIONAL") {
       const pb = modesProblem(f.delivery_modes);
       if (pb) { toast.error(pb); return; }
-      if (f.ultrafast_fee === "" || f.ultrafast_fee === null || f.ultrafast_fee === undefined || Number(f.ultrafast_fee) < 0) {
-        toast.error("Le tarif UltraFast Delivery est obligatoire pour un produit local."); return;
+      if (f.ultrafast_fee !== "" && f.ultrafast_fee !== null && f.ultrafast_fee !== undefined && Number(f.ultrafast_fee) < 0) {
+        toast.error("Le tarif UltraFast Delivery doit être positif."); return;
       }
     }
     const payload = { ...f,
       delivery_modes: originType === "INTERNATIONAL" ? null : (f.delivery_modes || []),
-      ultrafast_fee: originType === "INTERNATIONAL" ? null : Number(f.ultrafast_fee),
+      ultrafast_fee: originType === "INTERNATIONAL" || f.ultrafast_fee === "" || f.ultrafast_fee == null ? null : Number(f.ultrafast_fee),
       transit_address_id: originType === "INTERNATIONAL" ? f.transit_address_id : null,
       transit_condition: originType === "INTERNATIONAL" ? f.transit_condition : null,
       transit_name: originType === "INTERNATIONAL" ? f.transit_name : null,
@@ -669,7 +669,7 @@ function ProductForm({ initial, onSaved, shop }) {
         </div>
       </div>
       <DeliveryModesPicker modes={f.delivery_modes} ultrafastFee={f.ultrafast_fee} onModes={(v) => upd("delivery_modes", v)} onFee={(v) => upd("ultrafast_fee", v)}
-        currency={shop?.currency} required international={originType === "INTERNATIONAL"} />
+        currency={shop?.currency} international={originType === "INTERNATIONAL"} />
       <div className="grid grid-cols-2 gap-3">
         <div><Label>Frais de livraison</Label><Input type="number" value={f.shipping_fee} onChange={(e) => upd("shipping_fee", e.target.value)} className="mt-1" /></div>
         <div><Label>Seuil d'alerte</Label><Input type="number" value={f.alert_threshold} onChange={(e) => upd("alert_threshold", e.target.value)} className="mt-1" /></div>
