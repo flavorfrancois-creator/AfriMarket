@@ -29,6 +29,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { MapPicker } from "@/components/MapPicker";
+import { DeliveryModesPicker, modesProblem } from "@/components/DeliveryModes";
 
 const MerchantCtx = createContext(null);
 export const useMerchant = () => useContext(MerchantCtx);
@@ -412,6 +413,7 @@ const emptyProduct = {
   origin_country: "", origin_city: "", purchase_price: "", available: true, stock_is_approx: false, lead_time_days: "",
   weight_unit: "kg", length: "", width: "", height: "", dim_unit: "cm",
   transit_address_id: "", transit_condition: "", transit_name: "",
+  delivery_modes: [], ultrafast_fee: "",
   promo: { enabled: false, promo_price: 0, promo_qty: 0, promo_sold: 0 },
 };
 
@@ -561,7 +563,16 @@ function ProductForm({ initial, onSaved, shop }) {
     if (originType === "INTERNATIONAL" && (!f.transit_address_id || !f.transit_condition || !(f.transit_name || "").trim())) {
       toast.error("Produit international : choisissez l'adresse de transit, l'état du produit et le nom du transit."); return;
     }
+    if (originType !== "INTERNATIONAL") {
+      const pb = modesProblem(f.delivery_modes);
+      if (pb) { toast.error(pb); return; }
+      if (f.ultrafast_fee === "" || f.ultrafast_fee === null || f.ultrafast_fee === undefined || Number(f.ultrafast_fee) < 0) {
+        toast.error("Le tarif UltraFast Delivery est obligatoire pour un produit local."); return;
+      }
+    }
     const payload = { ...f,
+      delivery_modes: originType === "INTERNATIONAL" ? null : (f.delivery_modes || []),
+      ultrafast_fee: originType === "INTERNATIONAL" ? null : Number(f.ultrafast_fee),
       transit_address_id: originType === "INTERNATIONAL" ? f.transit_address_id : null,
       transit_condition: originType === "INTERNATIONAL" ? f.transit_condition : null,
       transit_name: originType === "INTERNATIONAL" ? f.transit_name : null,
@@ -657,6 +668,8 @@ function ProductForm({ initial, onSaved, shop }) {
           </div>
         </div>
       </div>
+      <DeliveryModesPicker modes={f.delivery_modes} ultrafastFee={f.ultrafast_fee} onModes={(v) => upd("delivery_modes", v)} onFee={(v) => upd("ultrafast_fee", v)}
+        currency={shop?.currency} required international={originType === "INTERNATIONAL"} />
       <div className="grid grid-cols-2 gap-3">
         <div><Label>Frais de livraison</Label><Input type="number" value={f.shipping_fee} onChange={(e) => upd("shipping_fee", e.target.value)} className="mt-1" /></div>
         <div><Label>Seuil d'alerte</Label><Input type="number" value={f.alert_threshold} onChange={(e) => upd("alert_threshold", e.target.value)} className="mt-1" /></div>

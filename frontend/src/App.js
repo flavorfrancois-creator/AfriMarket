@@ -37,6 +37,7 @@ import {
   AdminProducts, AdminReports, AdminReviews, AdminPayouts, AdminCarriers, AdminReporting, AdminStatistics, AdminGlobalSettings, AdminEarnings,
 } from "@/pages/Admin";
 import { AdminLogistics } from "@/components/AdminLogistics";
+import { AdminDeliveryTariffs } from "@/components/DeliveryModes";
 import { AdminPricing } from "@/components/AdminPricing";
 import { AdminSourcing } from "@/components/AdminSourcing";
 import { AdminOps } from "@/components/AdminOps";
@@ -161,6 +162,7 @@ function App() {
                   <Route path="settings-global" element={<AdminGlobalSettings />} />
                   <Route path="carriers" element={<AdminCarriers />} />
                   <Route path="logistics" element={<AdminLogistics />} />
+                  <Route path="delivery-tariffs" element={<AdminDeliveryTariffs />} />
                   <Route path="pricing" element={<AdminPricing />} />
                   <Route path="sourcing" element={<AdminSourcing />} />
                   <Route path="ops" element={<AdminOps />} />

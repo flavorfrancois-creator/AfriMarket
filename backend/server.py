@@ -37,6 +37,7 @@ import finance
 import seed as seed_module
 import storage
 import fx
+import delivery_modes
 import logistics
 import payapis
 import accounts
@@ -315,6 +316,9 @@ class ProductReq(BaseModel):
     transit_address_id: Optional[str] = None
     transit_condition: Optional[str] = None
     transit_name: Optional[str] = None
+    # Local delivery: vehicle modes chosen by the seller and the seller-defined UltraFast Delivery fee.
+    delivery_modes: Optional[List[str]] = None
+    ultrafast_fee: Optional[float] = None
 
 
 class SupplierImportReq(BaseModel):
@@ -348,6 +352,7 @@ class CartItem(BaseModel):
     product_id: str
     qty: int
     variant_id: Optional[str] = None
+    delivery_option: Optional[str] = None
 
 
 class CheckoutReq(BaseModel):
@@ -1538,6 +1543,8 @@ async def create_product(req: ProductReq, user: dict = Depends(require_roles("ME
             raise HTTPException(status_code=403, detail=f"Quota de stockage atteint ({storage_quota_mb} Mo). Réduisez le poids des images ou contactez l'administrateur.")
     data = req.model_dump()
     data.update(_provenance_fields(data, shop, user))
+    delivery_cfg = delivery_modes.prepare(data["origin_type"], data.pop("delivery_modes", None),
+                                          data.pop("ultrafast_fee", None), None)
     data["sku"] = data.get("sku") or gen_sku()
     data["variants"] = _normalize_variants(data.get("variants"))
     if data["variants"]:
@@ -1550,6 +1557,8 @@ async def create_product(req: ProductReq, user: dict = Depends(require_roles("ME
         "initial_stock": data.get("stock", 0), "created_at": now_iso(), "is_demo": False,
     }
     await db.products.insert_one(doc)
+    if delivery_cfg:
+        await delivery_modes.save_config(doc, shop, user, delivery_cfg)
     await db.inventory_movements.insert_one({
         "id": new_id(), "product_id": doc["id"], "shop_id": shop["id"], "type": "ENTREE",
         "quantity": data.get("stock", 0), "reason": "Stock initial", "actor_id": user["id"],
@@ -1576,7 +1585,16 @@ async def my_products(all_shops: bool = False, user: dict = Depends(require_role
     if not ids:
         return {"products": []}
     products = await db.products.find({"shop_id": {"$in": ids}, "status": {"$ne": "DELETED"}}).to_list(2000)
-    return {"products": [_merchant_product_view(p) for p in products]}
+    cfgs = {c["product_id"]: c async for c in db.product_delivery_config.find({"product_id": {"$in": [p["id"] for p in products]}}, {"_id": 0})}
+    views = []
+    for p in products:
+        v = _merchant_product_view(p)
+        c = cfgs.get(p["id"])
+        v["delivery_modes"] = c["modes"] if c else []
+        v["ultrafast_fee"] = c["ultrafast_fee"] if c else None
+        v["delivery_configured"] = bool(c)
+        views.append(v)
+    return {"products": views}
 
 
 @api.put("/products/{product_id}")
@@ -1595,6 +1613,10 @@ async def update_product(product_id: str, req: ProductReq, user: dict = Depends(
             raise HTTPException(status_code=403, detail=f"Quota de stockage atteint ({storage_quota_mb} Mo). Réduisez le poids des images.")
     upd = req.model_dump()
     upd.update(_provenance_fields(upd, shop, user))
+    delivery_cfg = delivery_modes.prepare(upd["origin_type"], upd.pop("delivery_modes", None), upd.pop("ultrafast_fee", None),
+                                          await delivery_modes.get_config(product_id))
+    if delivery_cfg:
+        await delivery_modes.save_config(product, shop, user, delivery_cfg)
     upd["variants"] = _normalize_variants(upd.get("variants"))
     if upd["variants"]:
         upd["stock"] = sum(v["stock"] for v in upd["variants"])
@@ -2863,7 +2885,7 @@ async def _restore_stock(oi):
                                      {"$inc": {"stock": oi["qty"], "sold": -oi["qty"]}})
 
 
-async def _logistics(shop: dict, entries: list, subtotal: float, user: dict, settings: dict) -> dict:
+async def _logistics(shop: dict, entries: list, subtotal: float, user: dict, settings: dict, choices: dict = None) -> dict:
     """Transport (shop currency), customs (buyer currency) and FX for one shop's part of a cart."""
     bcur = fx.buyer_currency(user) or shop["currency"]
     r = await fx.rate(shop["currency"], bcur)
@@ -2876,8 +2898,9 @@ async def _logistics(shop: dict, entries: list, subtotal: float, user: dict, set
         ref = (float(settings.get("intl_shipping_base") or 0) + float(settings.get("intl_shipping_per_kg") or 0) * weight
                + float(settings.get("intl_shipping_per_km") or 0) * km)
         shipping = ref * await fx.rate(settings.get("intl_shipping_currency") or "USD", shop["currency"])
+        delivery_lines = []
     else:
-        shipping = sum(float(p.get("shipping_fee", 0)) * q for p, q, _ in entries)
+        shipping, delivery_lines = await delivery_modes.local_shipping(shop, entries, dest, choices)
     customs_rate = 0.0
     if intl and settings.get("customs_enabled", True):
         rule = await db.customs_rules.find_one({"country": dest, "enabled": True})
@@ -2885,7 +2908,7 @@ async def _logistics(shop: dict, entries: list, subtotal: float, user: dict, set
     rates = await fx.get_rates()
     return {"buyer_currency": bcur, "fx_rate": round(r, 8), "fx_updated_at": rates.get("updated_at"),
             "international": intl, "destination_country": dest, "distance_km": km, "weight_kg": round(weight, 3),
-            "shipping": round(shipping, 2), "customs_rate": customs_rate,
+            "shipping": round(shipping, 2), "customs_rate": customs_rate, "delivery_lines": delivery_lines,
             "customs_fee": round(subtotal * r * customs_rate / 100, 2)}
 
 
@@ -2896,6 +2919,7 @@ async def checkout_quote(req: CheckoutReq, user: dict = Depends(get_current_user
     off = await payapis.disabled_countries()
     settings = await get_settings()
     is_private = bool(req.private_client and (req.private_client.get("name") or "").strip())
+    choices = {(it.product_id, it.variant_id): it.delivery_option for it in req.items if it.delivery_option}
     by_shop = {}
     for it in req.items:
         product = await db.products.find_one({"id": it.product_id, "status": "ACTIVE", "moderation_status": "APPROVED",
@@ -2923,12 +2947,15 @@ async def checkout_quote(req: CheckoutReq, user: dict = Depends(get_current_user
             else:
                 subtotal += compute_line(eff, shop, ctype, qty)["line_total"]
         try:
-            lg = await _logistics(shop, entries, subtotal, user, settings)
+            lg = await _logistics(shop, entries, subtotal, user, settings, choices)
+        except HTTPException:
+            raise
         except Exception:
             raise HTTPException(status_code=503, detail="Service de conversion des devises indisponible, réessayez")
         r = lg["fx_rate"]
         b_sub, b_ship = round(subtotal * r, 2), round(lg["shipping"] * r, 2)
-        quotes.append({**lg, "shop_id": shop_id, "shop_name": shop["name"], "shop_country": shop.get("country", ""),
+        quotes.append({**{k: v for k, v in lg.items() if k != "delivery_lines"},
+                       "delivery_lines": delivery_modes.public_lines(lg["delivery_lines"]), "shop_id": shop_id, "shop_name": shop["name"], "shop_country": shop.get("country", ""),
                        "shop_currency": shop["currency"], "subtotal_shop": round(subtotal, 2),
                        "subtotal": b_sub, "shipping_buyer": b_ship,
                        "total_without_customs": round(b_sub + b_ship, 2),
@@ -2958,6 +2985,7 @@ async def checkout(req: CheckoutReq, user: dict = Depends(get_current_user)):
     if not (req.address or "").strip():
         req.address = f"{default_addr['address']}, {default_addr['city']}"
 
+    choices = {(it.product_id, it.variant_id): it.delivery_option for it in req.items if it.delivery_option}
     shops_items = {}
     for it in req.items:
         product = await db.products.find_one({"id": it.product_id, "status": "ACTIVE", "moderation_status": "APPROVED",
@@ -3077,7 +3105,11 @@ async def checkout(req: CheckoutReq, user: dict = Depends(get_current_user)):
         commission = round(commission_accum, 2)
         effective_comm_rate = round(commission / total, 4) if total > 0 else 0.0
         try:
-            lg = await _logistics(shop, entries, total, user, settings)
+            lg = await _logistics(shop, entries, total, user, settings, choices)
+        except HTTPException:
+            for oi in order_items:
+                await _restore_stock(oi)
+            raise
         except Exception:
             for oi in order_items:
                 await _restore_stock(oi)
@@ -3107,7 +3139,7 @@ async def checkout(req: CheckoutReq, user: dict = Depends(get_current_user)):
             "buyer_currency": bcur, "fx_rate": r, "fx_updated_at": lg["fx_updated_at"],
             "buyer_subtotal": b_sub, "buyer_shipping": b_ship, "buyer_total": round(b_sub + b_ship + customs, 2),
             "international": lg["international"], "distance_km": lg["distance_km"], "weight_kg": lg["weight_kg"],
-            "destination_country": lg["destination_country"], "customs_rate": lg["customs_rate"],
+            "destination_country": lg["destination_country"], "customs_rate": lg["customs_rate"], "delivery_lines": lg["delivery_lines"],
             "customs_fee": customs, "customs_payment": customs_mode if customs > 0 else None,
             "customs_status": ("PAID" if customs_mode == "NOW" else "DUE_ON_DELIVERY") if customs > 0 else None,
             "amount_paid_now": payable, "amount_due_on_delivery": round(customs - customs_now, 2),
@@ -3175,7 +3207,7 @@ async def checkout(req: CheckoutReq, user: dict = Depends(get_current_user)):
 @api.get("/orders/mine")
 async def my_orders(user: dict = Depends(get_current_user)):
     orders = await db.orders.find({"customer_id": user["id"]}).sort("created_at", -1).to_list(200)
-    return {"orders": [serialize(o) for o in orders]}
+    return {"orders": [delivery_modes.strip_order_for_customer(serialize(o)) for o in orders]}
 
 
 @api.get("/orders/{order_id}")
@@ -3186,7 +3218,10 @@ async def get_order(order_id: str, user: dict = Depends(get_current_user)):
     shop = await db.shops.find_one({"id": order["shop_id"]})
     if order["customer_id"] != user["id"] and (not shop or shop["owner_id"] != user["id"]) and user["role"] not in ("SUPER_ADMIN", "ADMIN"):
         raise HTTPException(status_code=403, detail="Accès refusé")
-    return {"order": serialize(order)}
+    view = serialize(order)
+    if not (shop and shop["owner_id"] == user["id"]) and user["role"] not in ("SUPER_ADMIN", "ADMIN"):
+        delivery_modes.strip_order_for_customer(view)
+    return {"order": view}
 
 
 @api.get("/shops/{shop_id}/orders")
@@ -5564,6 +5599,7 @@ app.include_router(live.router)
 app.include_router(live_cast.router)
 app.include_router(live_auto.router)
 app.include_router(live_auto_engine.router)
+app.include_router(delivery_modes.router)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=False,
@@ -5593,6 +5629,7 @@ async def startup():
     await live_cast.setup_cast()
     await live_auto.setup_auto()
     await live_auto_engine.setup_engine()
+    await delivery_modes.setup_delivery()
     asyncio.create_task(_promo_loop())
     await db.users.create_index("email", unique=True)
     await db.password_reset_tokens.create_index("expires_at", expireAfterSeconds=0)

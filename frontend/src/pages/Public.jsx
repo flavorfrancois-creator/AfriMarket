@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { DeliveryOptionLabel, ProductDeliveryInfo } from "@/components/DeliveryModes";
 import { Star, Trash2, Store, Minus, Plus, ShoppingCart, MapPin, Flag, MessageCircle, Share2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 
@@ -352,6 +353,8 @@ export function ProductDetail() {
           Stock : <span className={`font-semibold ${dispStock > 0 ? "text-green-600" : "text-red-600"}`}>{dispStock > 0 ? `${dispStock} disponibles` : "Rupture"}</span> · SKU : <span className="font-mono">{(selVar && selVar.sku) || p.sku}</span>
         </div>
 
+        <ProductDeliveryInfo productId={id} country={user?.country} />
+
         <div className="mt-6 flex items-center gap-3">
           <div className="flex items-center border border-border rounded-full">
             <Button variant="ghost" size="icon" className="rounded-full" onClick={() => setQty(Math.max(1, qty - 1))}><Minus className="w-4 h-4" /></Button>
@@ -518,7 +521,26 @@ export function Checkout() {
   const [payApiId, setPayApiId] = useState(null);
   const [quoteError, setQuoteError] = useState("");
   const linePrice = (i) => (active ? (i.price_simple ?? i.price) : i.price);
-  const baseItems = items.map((i) => ({ product_id: i.product_id, qty: i.qty, variant_id: i.variant_id || null }));
+  const [deliveryOpts, setDeliveryOpts] = useState({});
+  const [choices, setChoices] = useState({});
+  const productIdsKey = [...new Set(items.map((i) => i.product_id))].sort().join(",");
+  useEffect(() => {
+    if (!productIdsKey) return;
+    api.post("/delivery/options", { product_ids: productIdsKey.split(",") }).then((r) => {
+      const prods = r.data.products || {};
+      setDeliveryOpts(prods);
+      setChoices((c) => {
+        const next = {};
+        Object.entries(prods).forEach(([pid, p]) => {
+          const opts = p.options || [];
+          if (!p.applicable || !opts.length) return;
+          next[pid] = opts.some((o) => o.id === c[pid]) ? c[pid] : [...opts].sort((a, b) => a.fee - b.fee)[0].id;
+        });
+        return next;
+      });
+    }).catch(() => {});
+  }, [productIdsKey]);
+  const baseItems = items.map((i) => ({ product_id: i.product_id, qty: i.qty, variant_id: i.variant_id || null, ...(choices[i.product_id] ? { delivery_option: choices[i.product_id] } : {}) }));
   const itemsKey = JSON.stringify(baseItems);
   const cur = quote?.buyer_currency || items[0]?.currency || "";
 
@@ -608,6 +630,23 @@ export function Checkout() {
             </div>
           )}
         </div>
+
+        {items.filter((i, idx) => items.findIndex((j) => j.product_id === i.product_id) === idx).map((i) => {
+          const d = deliveryOpts[i.product_id];
+          if (!d?.applicable || (d.options || []).length < 2) return null;
+          return (
+            <div key={i.product_id} className="bg-card border border-border rounded-xl p-5 space-y-2" data-testid={`delivery-choice-${i.product_id}`}>
+              <div className="text-sm font-medium">Mode de livraison — {i.name}</div>
+              {d.options.map((o) => (
+                <label key={o.id} className={`flex items-center gap-2 border rounded-lg px-3 py-2 text-sm cursor-pointer transition-colors ${choices[i.product_id] === o.id ? "border-primary bg-primary/5" : "border-border"}`}>
+                  <input type="radio" name={`delivery-${i.product_id}`} checked={choices[i.product_id] === o.id} onChange={() => setChoices((c) => ({ ...c, [i.product_id]: o.id }))} data-testid={`delivery-opt-${o.kind}`} />
+                  <span className="flex-1"><DeliveryOptionLabel option={o} /></span>
+                  <span className="font-mono">{rawMoney(o.fee, d.currency)}</span>
+                </label>
+              ))}
+            </div>
+          );
+        })}
 
         {quoteError ? (
           <div className="bg-destructive/10 border border-destructive/30 text-destructive rounded-xl p-5 text-sm" data-testid="quote-error">{quoteError}</div>
